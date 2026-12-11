@@ -117,7 +117,7 @@ const [state, setState, response] = useCounter();
 `response.mutate` is SWR's own: it changes the cached value without calling `onSet`.
 
 ## setState
-`setState` takes a value or an updater function. An async updater works too: the resolved value is stored and persisted. The second argument is `true` to revalidate after the update (default `false`), or SWR's [mutator options](https://swr.vercel.app/docs/mutation#parameters) object.
+`setState` takes a value or an updater function. An async updater works too: the resolved value is stored and persisted. If another change starts before it resolves, SWR drops its result and it is not persisted either. The second argument is `true` to revalidate after the update (default `false`), or SWR's [mutator options](https://swr.vercel.app/docs/mutation#parameters) object.
 ```tsx
 // file: components/CounterControls.tsx
 import useCounter from '../stores/counter';
@@ -305,7 +305,7 @@ export const useScrollPosition = createStore<number>({
 - There is one limiter per store key and SWR cache, shared by every component using the store and by `setState` outside React. It is created at the first write; a different `rateLimit` passed later for the same key is not read.
 - A write still waiting when the last component using the store unmounts is written right away. A page that is closed (a tab, an extension popup) does not unmount its components, so a waiting write is lost there: keep `delay` short in such pages.
 
-`customFunction` replaces the built-in debounce and throttle. It receives the write function and `delay`, and returns the function called on every change. The write function never rejects: its errors go to `onError`. A write held by `customFunction` is not written early on unmount.
+`customFunction` replaces the built-in debounce and throttle. It receives the write function and `delay`, and returns the function called on every change. The write function never rejects: its errors go to `onError`. A write held by `customFunction` is not written early on unmount. The library cannot see when your function will write, so changes from `persistor.subscribe` are applied even while it holds a write.
 ```ts
 // file: stores/notes.ts
 import type { StateKey } from 'swr-global-state';

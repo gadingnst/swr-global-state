@@ -10,7 +10,8 @@ No breaking changes: existing stores, persistors and imports work as before.
 - Array and object keys: the cache was read with `key.toString()`, which never matched SWR's serialized key, so a revalidation could reset the state to `initial` or run `onGet` again. Keys are now serialized with SWR's `unstable_serialize`.
 - `rateLimit`: there is now one limiter per store key and SWR cache, instead of one per component. An inline `rateLimit` object no longer rebuilds it on every render, which used to drop the waiting write. A waiting write is written when the last component using the store unmounts, instead of being dropped.
 - `onSet` errors, thrown or rejected, go to `onError` only. With `rateLimit` and `retryOnError: false` they used to become unhandled promise rejections; a synchronous throw used to stop the state update.
-- An async updater (`setState(async prev => ...)`) persisted the Promise instead of the resolved value.
+- An async updater (`setState(async prev => ...)`) persisted the Promise instead of the resolved value. It now persists the resolved value, and nothing when another change started before it resolved (SWR drops that result from the state too).
+- A `setState` kept from before a key change updated the state of the current key but persisted the value under the earlier key. It now persists under the current key, the one SWR's `mutate` writes.
 - The equality check before an update threw on `BigInt` and circular values, and treated every `Map` and `Set` as equal to any other, so their updates were dropped.
 - JSDoc typos.
 
@@ -24,5 +25,5 @@ No breaking changes: existing stores, persistors and imports work as before.
 ### Changed
 - `isPersisting` is `true` while any asynchronous `onSet` runs, in every component using the store. Before, it only covered rate-limited writes, and only in the component that started them.
 - The package no longer ships type declarations of its own tests (`dist/test`).
-- Development: React 19, swr 2.5, Vite 7, Vitest 4, TypeScript 5.9; the demo app moved to Next.js 15. CI runs on Node 20 and 22, plus one run with React 18. Peer ranges are unchanged.
+- Development: React 19, swr 2.5, Vite 7, Vitest 4, TypeScript 5.9; the demo app moved to Next.js 15. CI runs on Node 20 and 22, plus one run with React 18, and fails below 100% test coverage of the library code. Peer ranges are unchanged.
 - README rewritten: every option documented, examples checked, the dead demo link replaced by the demo app in this repository.

@@ -32,7 +32,7 @@ function Counter() {
 
 ## Return value
 `[state, setState, response]`:
-- `setState(value | prev => next | async prev => next, revalidate?: boolean | MutatorOptions)`. Default: no revalidation. Async updaters store and persist the resolved value.
+- `setState(value | prev => next | async prev => next, revalidate?: boolean | MutatorOptions)`. Default: no revalidation. Async updaters store and persist the resolved value, unless another change started before it resolved (SWR drops it, nothing is persisted).
 - `response`: SWR response plus `isLoading`, `error`, `isPersisting` (true while an async `onSet` runs, in every component of the store).
 - `response.mutate` is SWR's own: it changes the cache without calling `onSet`.
 
@@ -63,7 +63,7 @@ type StatePersistor<T> = {
 - `debounce`: writes the last value `delay` ms after the last change. `throttle`: at most one write per `delay` ms, the last value at the end of the window.
 - One limiter per key and SWR cache, created at the first write; later `rateLimit` values for the same key are not read.
 - A waiting write is written when the last component using the store unmounts. Closing a page does not unmount, so a waiting write is lost there: use short delays in popups.
-- `customFunction` replaces debounce/throttle; its `write` never rejects; its waiting writes are not written early.
+- `customFunction` replaces debounce/throttle; its `write` never rejects; its waiting writes are not written early and do not hold back `subscribe` changes.
 
 ## Errors
 - `onGet` error: `onError`, then rethrown to SWR if `retryOnError` is `true`.
