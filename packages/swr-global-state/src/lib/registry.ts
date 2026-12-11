@@ -83,7 +83,7 @@ export function createMutator<T>(
   data: T|StateMutatorCallback<T>,
   fallback: T
 ) {
-  const isEqual = defaultIsEqual;
+  const isEqual = params.isEqual ?? defaultIsEqual;
   const commit = (current: T, next: T): T => {
     if (isEqual(current, next)) return current;
     persist(entry, params, next);

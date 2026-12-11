@@ -36,6 +36,11 @@ export interface StoreParams<T> {
   onError?: (error: Error) => void;
   retryOnError?: boolean;
   rateLimit?: RateLimitConfig<T>;
+  /**
+   * Decides whether a new value equals the current one. An equal value does not update the state
+   * and is not persisted. Defaults to `Object.is`, then a JSON comparison (Map and Set by entries).
+   */
+  isEqual?: (a: T, b: T) => boolean;
 }
 
 export type StoreResponse<T, E = any> = SWRResponse<T, E> & {

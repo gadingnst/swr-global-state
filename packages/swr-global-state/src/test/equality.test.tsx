@@ -85,4 +85,25 @@ describe('equality check before an update', () => {
     await waitFor(() => expect(result.current[0]).toEqual({ a: 2 }));
     expect(onSet).toHaveBeenCalledTimes(1);
   });
+
+  it('uses a custom isEqual', async() => {
+    const onSet = vi.fn();
+    const isEqual = vi.fn((a: { id: number; at: number; }, b: { id: number; at: number; }) => a.id === b.id);
+    const { result } = renderHook(
+      () => useStore({
+        key: '@test/eq-custom',
+        initial: { id: 1, at: 0 },
+        persistor: { onSet, onGet: () => ({ id: 1, at: 0 }) },
+        isEqual
+      }),
+      { wrapper: createWrapper() }
+    );
+    await waitFor(() => expect(result.current[0]).toEqual({ id: 1, at: 0 }));
+
+    act(() => result.current[1]({ id: 1, at: 5 }));
+    await waitFor(() => expect(isEqual).toHaveBeenCalled());
+
+    expect(result.current[0]).toEqual({ id: 1, at: 0 });
+    expect(onSet).not.toHaveBeenCalled();
+  });
 });
