@@ -10,12 +10,19 @@ export default defineConfig({
     coverage: {
       reporter: ['text', 'json', 'json-summary', 'html'],
       reportsDirectory: './coverage',
+      // Every library file counts, also one that no test imports.
+      include: ['src/**/*.{ts,tsx}'],
       exclude: [
-        'node_modules/',
-        'src/test/',
-        '**/*.d.ts',
-        'dist/'
-      ]
+        'src/test/**',
+        '**/*.d.ts'
+      ],
+      // `npm run test:coverage` (run by CI) fails below these.
+      thresholds: {
+        statements: 100,
+        branches: 100,
+        functions: 100,
+        lines: 100
+      }
     }
   },
   resolve: {
