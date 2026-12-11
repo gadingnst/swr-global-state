@@ -19,7 +19,7 @@ function Counter() {
 ```
 - `useCounter(10)` replaces `initial` for that call.
 - `useStore(params, swrConfig?)` is the same hook without `createStore`.
-- The second argument of `createStore`/`useStore` is passed to `useSWR`. Defaults set by this library: `revalidateOnFocus`, `revalidateOnReconnect`, `refreshWhenHidden`, `refreshWhenOffline` all `false`.
+- The second argument of `createStore`/`useStore` is passed to `useSWR`. Defaults set by this library: `revalidateOnFocus`, `revalidateOnReconnect`, `refreshWhenHidden`, `refreshWhenOffline` all `false`; `compare` is `Object.is` (`isEqual` is applied before the cache is written).
 
 ## Options (`StoreParams<T>`)
 - `key` (required): `StateKey` (any SWR key). Array keys are serialized with `unstable_serialize`.

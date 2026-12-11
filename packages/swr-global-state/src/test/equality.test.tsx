@@ -128,4 +128,47 @@ describe('equality check before an update', () => {
     expect(onSet).not.toHaveBeenCalled();
     expect(tree.result.current[0]).toBe(node);
   });
+
+  it('shows a new Map or Set once one is stored, as it persists it', async() => {
+    const onSet = vi.fn();
+    const wrapper = createWrapper();
+    const map = renderHook(
+      () => useStore({ key: '@test/eq-map-stored', initial: new Map([['a', 1]]), persistor: { onSet, onGet: () => new Map([['a', 1]]) } }),
+      { wrapper }
+    );
+    const set = renderHook(
+      () => useStore({ key: '@test/eq-set-stored', initial: new Set([1]), persistor: { onSet, onGet: () => new Set([1]) } }),
+      { wrapper }
+    );
+    await waitFor(() => expect(set.result.current[2].isLoading).toBe(false));
+    expect(map.result.current[2].isLoading).toBe(false);
+
+    const nextMap = new Map([['a', 2]]);
+    const nextSet = new Set([2]);
+    act(() => map.result.current[1](nextMap));
+    act(() => set.result.current[1](nextSet));
+
+    await waitFor(() => expect(map.result.current[0]).toBe(nextMap));
+    await waitFor(() => expect(set.result.current[0]).toBe(nextSet));
+    expect(onSet).toHaveBeenCalledWith('@test/eq-map-stored', nextMap);
+    expect(onSet).toHaveBeenCalledWith('@test/eq-set-stored', nextSet);
+  });
+
+  it('lets a compare passed in the SWR options decide re-renders', async() => {
+    const { result } = renderHook(
+      () => useStore(
+        { key: '@test/eq-swr-compare', initial: { n: 0 }, persistor: { onSet: vi.fn(), onGet: () => ({ n: 0 }) } },
+        // objects always equal, anything else by ===
+        { compare: (a, b) => (typeof a === 'object' && typeof b === 'object') || a === b }
+      ),
+      { wrapper: createWrapper() }
+    );
+    await waitFor(() => expect(result.current[2].isLoading).toBe(false));
+    const before = result.current[0];
+
+    act(() => result.current[1]({ n: 1 }));
+    await act(() => sleep(10));
+
+    expect(result.current[0]).toBe(before);
+  });
 });

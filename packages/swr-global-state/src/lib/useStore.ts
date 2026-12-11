@@ -72,6 +72,9 @@ export function useStore<T, E = any>(
     revalidateOnReconnect: false,
     refreshWhenHidden: false,
     refreshWhenOffline: false,
+    // The store keeps the current value when `isEqual` finds no change, so a new reference is a change.
+    // SWR's own default can miss one (it sees no difference between two Maps, for example).
+    compare: Object.is,
     ...swrConfig
   });
 

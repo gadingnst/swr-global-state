@@ -90,7 +90,7 @@ useStore<T, E = any>(params: StoreParams<T>, swrConfig?: SWRConfiguration)
 ```
 The hook behind `createStore`, for when you want to pass the options yourself. `createStore` is the shorter way: it keeps the options in one place.
 
-`swrConfig` is passed to `useSWR`. This library sets `revalidateOnFocus`, `revalidateOnReconnect`, `refreshWhenHidden` and `refreshWhenOffline` to `false`; anything you pass overrides them. See [SWR options](https://swr.vercel.app/docs/api#options).
+`swrConfig` is passed to `useSWR`. This library sets `revalidateOnFocus`, `revalidateOnReconnect`, `refreshWhenHidden` and `refreshWhenOffline` to `false`, and `compare` to `Object.is` (the store keeps the current value when `isEqual` finds no change, so a new value is a new reference); anything you pass overrides them. See [SWR options](https://swr.vercel.app/docs/api#options).
 
 ## Options
 | Option | Type | Default | What it does |
