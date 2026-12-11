@@ -62,3 +62,14 @@ export type StoreResponse<T, E = any> = SWRResponse<T, E> & {
 
 export type StoreResult<T, E = any> = readonly [T, StateMutator<T>, StoreResponse<T, E>];
 
+/**
+ * The hook returned by `createStore`, with helpers to use the store outside React.
+ * `getState` and `setState` work on SWR's default cache.
+ */
+export type StoreHook<T, E = any> = ((initial?: T) => StoreResult<T, E>) & {
+  key: StateKey;
+  /** The current state in SWR's default cache, or `initial`. */
+  getState: () => T;
+  /** Updates the state in SWR's default cache and persists it, like the hook's setter. */
+  setState: (data: T|StateMutatorCallback<T>) => Promise<T|undefined>;
+};

@@ -17,6 +17,7 @@ export type {
   StateMutator,
   StateMutatorCallback,
   StatePersistor,
+  StoreHook,
   StoreParams,
   StoreResponse,
   StoreResult
