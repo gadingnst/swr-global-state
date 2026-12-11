@@ -50,6 +50,15 @@ jobs:
         run: |
           npm pkg set -w swr-global-state devDependencies.react=^18.3.1 devDependencies.react-dom=^18.3.1 devDependencies.@types/react=^18.3.0 devDependencies.@types/react-dom=^18.3.0
           npm pkg set -w swr-global-state-demo dependencies.react=^18.3.1 dependencies.react-dom=^18.3.1 devDependencies.@types/react=^18.3.0 devDependencies.@types/react-dom=^18.3.0
+          # Without this, npm keeps React 19 hoisted at the root and tests load two React copies.
+          node -e '
+            const fs = require("fs");
+            const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+            for (const key of Object.keys(lock.packages)) {
+              if (/(^|\/)node_modules\/(react|react-dom|scheduler|@types\/react|@types\/react-dom)$/.test(key)) delete lock.packages[key];
+            }
+            fs.writeFileSync("package-lock.json", JSON.stringify(lock, null, 2));
+          '
           npm install --no-audit --no-fund
           npm ls react react-dom
       - name: Start Unit Testing
