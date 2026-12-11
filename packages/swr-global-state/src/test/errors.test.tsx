@@ -79,4 +79,26 @@ describe('async updater', () => {
     expect(onSet).toHaveBeenCalledTimes(1);
     expect(onSet).toHaveBeenCalledWith('@test/async-updater', 2);
   });
+
+  it('does not persist an async update that a newer change replaced', async() => {
+    const onSet = vi.fn();
+    const { result } = renderHook(
+      () => useStore({
+        key: '@test/async-replaced',
+        initial: 0,
+        persistor: { onSet, onGet: () => 0 }
+      }),
+      { wrapper: createWrapper() }
+    );
+
+    act(() => result.current[1](async() => {
+      await sleep(20);
+      return 5;
+    }));
+    act(() => result.current[1](2));
+    await act(() => sleep(50));
+
+    expect(result.current[0]).toBe(2);
+    expect(onSet.mock.calls).toEqual([['@test/async-replaced', 2]]);
+  });
 });

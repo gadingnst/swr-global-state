@@ -92,6 +92,25 @@ describe('createLocalStoragePersistor', () => {
     setItem.mockRestore();
   });
 
+  it('goes back to initial when another tab removes the key, without deserializing null', async() => {
+    window.localStorage.setItem('@test/ls-removed', 'a,b');
+    const useTags = createStore<string[]>({
+      key: '@test/ls-removed',
+      initial: [],
+      persistor: createLocalStoragePersistor<string[]>({
+        serialize: tags => tags.join(','),
+        deserialize: raw => raw.split(',')
+      })
+    });
+
+    const { result } = renderHook(() => useTags(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current[0]).toEqual(['a', 'b']));
+
+    act(() => fireStorage({ key: '@test/ls-removed', oldValue: 'a,b', newValue: null }));
+
+    await waitFor(() => expect(result.current[0]).toEqual([]));
+  });
+
   it('ignores storage events from sessionStorage', async() => {
     const useCount = createStore({
       key: '@test/ls-area',
@@ -105,6 +124,64 @@ describe('createLocalStoragePersistor', () => {
     act(() => fireStorage({ key: '@test/ls-area', newValue: '5', storageArea: window.sessionStorage }));
 
     expect(result.current[0]).toBe(0);
+  });
+});
+
+describe('storage that cannot be used', () => {
+  function replaceLocalStorage(get: () => Storage | undefined) {
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', { configurable: true, get });
+    return () => Object.defineProperty(window, 'localStorage', descriptor!);
+  }
+
+  it('sends a blocked localStorage to onError and keeps initial', async() => {
+    const restore = replaceLocalStorage(() => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    });
+    try {
+      const onError = vi.fn();
+      const useCount = createStore({
+        key: '@test/ls-blocked',
+        initial: 1,
+        persistor: createLocalStoragePersistor<number>(),
+        onError,
+        retryOnError: false
+      });
+
+      const { result } = renderHook(() => useCount(), { wrapper: createWrapper() });
+      await waitFor(() => expect(result.current[2].isLoading).toBe(false));
+
+      expect(result.current[0]).toBe(1);
+      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ name: 'SecurityError' }));
+    } finally {
+      restore();
+    }
+  });
+
+  it('names the missing storage in the error', async() => {
+    const restore = replaceLocalStorage(() => undefined);
+    try {
+      const onError = vi.fn();
+      const useCount = createStore({
+        key: '@test/ls-missing',
+        initial: 1,
+        persistor: createLocalStoragePersistor<number>(),
+        onError,
+        retryOnError: false
+      });
+
+      const { result } = renderHook(() => useCount(), { wrapper: createWrapper() });
+      await waitFor(() => expect(result.current[2].isLoading).toBe(false));
+      act(() => result.current[1](2));
+
+      await waitFor(() => expect(result.current[0]).toBe(2));
+      // subscribe, onGet and onSet each report it
+      expect(onError.mock.calls.map(([error]) => error.message)).toEqual(
+        Array(3).fill('swr-global-state: localStorage is not available in this context')
+      );
+    } finally {
+      restore();
+    }
   });
 });
 

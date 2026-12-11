@@ -160,3 +160,27 @@ describe('createStore', () => {
     expect(state).toBe(100);
   });
 });
+
+describe('setState options', () => {
+  it('revalidates after the update only when asked', async() => {
+    const onSuccess = vi.fn();
+    const { result } = renderHook(
+      () => useStore({ key: '@test/set-revalidate', initial: 0 }, { onSuccess }),
+      { wrapper: createWrapper() }
+    );
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+
+    act(() => result.current[1](1));
+    await waitFor(() => expect(result.current[0]).toBe(1));
+    await act(() => new Promise(resolve => setTimeout(resolve, 20)));
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+
+    act(() => result.current[1](2, true));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(2));
+    expect(onSuccess).toHaveBeenLastCalledWith(2, '@test/set-revalidate', expect.anything());
+
+    act(() => result.current[1](3, { revalidate: true }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(3));
+    expect(onSuccess).toHaveBeenLastCalledWith(3, '@test/set-revalidate', expect.anything());
+  });
+});

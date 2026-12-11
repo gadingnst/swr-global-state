@@ -1,5 +1,5 @@
 import type { Cache, Key, ScopedMutator } from 'swr';
-import { defaultIsEqual } from './equality';
+import { deepEqual } from './equality';
 import type { StateMutatorCallback, StoreParams } from './types';
 import { createRateLimiter, isPromiseLike, type RateLimiter } from './utils';
 
@@ -10,6 +10,8 @@ import { createRateLimiter, isPromiseLike, type RateLimiter } from './utils';
 export type StoreEntry = {
   params?: StoreParams<any>;
   limiter?: RateLimiter<any>;
+  /** Changes started on the key, to tell when an async update was replaced by a newer one. */
+  changes: number;
   writes: number;
   mounted: number;
   listeners: Set<(isPersisting: boolean) => void>;
@@ -26,7 +28,7 @@ export function getEntry(cache: Cache, cacheKey: string): StoreEntry {
   }
   let entry = entries.get(cacheKey);
   if (!entry) {
-    entry = { writes: 0, mounted: 0, listeners: new Set() };
+    entry = { changes: 0, writes: 0, mounted: 0, listeners: new Set() };
     entries.set(cacheKey, entry);
   }
   return entry;
@@ -84,7 +86,7 @@ export function createMutator<T>(
   data: T|StateMutatorCallback<T>,
   fallback: T
 ) {
-  const isEqual = params.isEqual ?? defaultIsEqual;
+  const isEqual = params.isEqual ?? deepEqual;
   const commit = (current: T, next: T): T => {
     if (isEqual(current, next)) return current;
     persist(entry, params, next);
@@ -92,13 +94,14 @@ export function createMutator<T>(
   };
 
   return (currentData: T|undefined): T|Promise<T> => {
+    const change = ++entry.changes;
     const current = currentData === undefined ? fallback : currentData;
     const next = typeof data === 'function'
       ? (data as StateMutatorCallback<T>)(current)
       : data;
-    return isPromiseLike<T>(next)
-      ? Promise.resolve(next).then(resolved => commit(current, resolved))
-      : commit(current, next);
+    if (!isPromiseLike<T>(next)) return commit(current, next);
+    // SWR drops the result of an async update when a newer change started meanwhile: do not persist it either.
+    return Promise.resolve(next).then(resolved => (change === entry.changes ? commit(current, resolved) : resolved));
   };
 }
 
@@ -117,12 +120,16 @@ function applyExternalChange<T>(
   if (entry.writes > 0 || entry.limiter?.isPending()) return;
   const next = value ?? params.initial;
   const current = cache.get(cacheKey)?.data;
-  const isEqual = params.isEqual ?? defaultIsEqual;
+  const isEqual = params.isEqual ?? deepEqual;
   if (current !== undefined && isEqual(current, next)) return;
+  entry.changes += 1;
   mutate(params.key, next, { revalidate: false });
 }
 
-/** Registers a mounted component; the first one opens the persistor subscription. */
+/**
+ * Registers a mounted component; the first one opens the persistor subscription.
+ * A `subscribe` that throws (storage blocked in this context) goes to `onError`.
+ */
 export function retainEntry<T>(
   entry: StoreEntry,
   cache: Cache,
@@ -131,11 +138,15 @@ export function retainEntry<T>(
   params: StoreParams<T>
 ) {
   entry.mounted += 1;
-  const { persistor } = params;
+  const { persistor, onError } = params;
   if (entry.mounted > 1 || !cacheKey || !persistor?.subscribe) return;
-  entry.unsubscribe = persistor.subscribe(params.key, value => {
-    applyExternalChange(entry, cache, cacheKey, mutate, params, value);
-  });
+  try {
+    entry.unsubscribe = persistor.subscribe(params.key, value => {
+      applyExternalChange(entry, cache, cacheKey, mutate, params, value);
+    });
+  } catch (error) {
+    onError?.(error as Error);
+  }
 }
 
 /** Unregisters a component; the last one closes the subscription and flushes a pending write. */

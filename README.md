@@ -6,6 +6,8 @@
 
 Global state for React components, kept in the [SWR](https://swr.vercel.app) cache. A store is a hook that works like `useState`, shared by every component that uses it. No provider, reducer or dispatcher to set up. Optional: persistence (`localStorage`, `sessionStorage`, `chrome.storage`, AsyncStorage or your own), rate-limited writes, and access from outside React.
 
+Plans for 2.x and 3.0 are in the [roadmap](https://github.com/gadingnst/swr-global-state/blob/main/ROADMAP.md).
+
 # Table of Contents
 - [Install](#install)
 - [Quick start](#quick-start)
@@ -90,7 +92,7 @@ useStore<T, E = any>(params: StoreParams<T>, swrConfig?: SWRConfiguration)
 ```
 The hook behind `createStore`, for when you want to pass the options yourself. `createStore` is the shorter way: it keeps the options in one place.
 
-`swrConfig` is passed to `useSWR`. This library sets `revalidateOnFocus`, `revalidateOnReconnect`, `refreshWhenHidden` and `refreshWhenOffline` to `false`; anything you pass overrides them. See [SWR options](https://swr.vercel.app/docs/api#options).
+`swrConfig` is passed to `useSWR`. This library sets `revalidateOnFocus`, `revalidateOnReconnect`, `refreshWhenHidden` and `refreshWhenOffline` to `false`, and `compare` to `Object.is` (the store keeps the current value when `isEqual` finds no change, so a new value is a new reference); anything you pass overrides them. See [SWR options](https://swr.vercel.app/docs/api#options).
 
 ## Options
 | Option | Type | Default | What it does |
@@ -98,10 +100,10 @@ The hook behind `createStore`, for when you want to pass the options yourself. `
 | `key` | `string`, array, or any [SWR key](https://swr.vercel.app/docs/arguments) | required | Identifies the store in the SWR cache. Array and object keys are serialized with SWR's `unstable_serialize`. |
 | `initial` | `T` | required | The state before anything is set or loaded. |
 | `persistor` | `StatePersistor<T>` | none | Loads and saves the state. See [Persisted state](#persisted-state). |
-| `onError` | `(error: Error) => void` | none | Receives errors thrown by `persistor.onGet` and `persistor.onSet`. See [Errors](#errors). |
+| `onError` | `(error: Error) => void` | none | Receives errors thrown by `persistor.onGet`, `persistor.onSet` and `persistor.subscribe`. See [Errors](#errors). |
 | `retryOnError` | `boolean` | `true` | What happens when `onGet` fails: `true` lets SWR retry and sets `error`; `false` keeps the cached value or `initial`. |
 | `rateLimit` | `{ type: 'debounce' \| 'throttle', delay: number, customFunction? }` | none | Limits how often `onSet` runs. See [Rate limiting](#rate-limiting). |
-| `isEqual` | `(a: T, b: T) => boolean` | `Object.is`, then JSON | A new value equal to the current one does not update the state and is not persisted. See [Equality](#equality). |
+| `isEqual` | `(a: T, b: T) => boolean` | `deepEqual` | A new value equal to the current one does not update the state and is not persisted. See [Equality](#equality). |
 
 ## The returned tuple
 ```ts
@@ -117,7 +119,7 @@ const [state, setState, response] = useCounter();
 `response.mutate` is SWR's own: it changes the cached value without calling `onSet`.
 
 ## setState
-`setState` takes a value or an updater function. An async updater works too: the resolved value is stored and persisted. The second argument is `true` to revalidate after the update (default `false`), or SWR's [mutator options](https://swr.vercel.app/docs/mutation#parameters) object.
+`setState` takes a value or an updater function. An async updater works too: the resolved value is stored and persisted. If another change starts before it resolves, SWR drops its result and it is not persisted either. The second argument is `true` to revalidate after the update (default `false`), or SWR's [mutator options](https://swr.vercel.app/docs/mutation#parameters) object.
 ```tsx
 // file: components/CounterControls.tsx
 import useCounter from '../stores/counter';
@@ -188,7 +190,7 @@ export default useTheme;
   ```
 - A stored value that `deserialize` cannot read makes `onGet` throw: it goes to `onError`, see [Errors](#errors).
 - `createLocalStoragePersistor` follows changes made in other tabs through the browser's `storage` event. `createSessionStoragePersistor` works the same way with `sessionStorage`, whose `storage` event only reaches other documents of the same tab (iframes).
-- Both throw `localStorage is not available in this context` (or `sessionStorage`) where the storage does not exist, such as a service worker.
+- Both throw `localStorage is not available in this context` (or `sessionStorage`) where the storage does not exist, such as a service worker. Where the browser blocks the storage (some sandboxed or third-party iframes) it throws a `SecurityError` itself. In a store, both go to `onError`.
 
 ## Writing a persistor
 Any storage works. A reusable one, in TypeScript:
@@ -305,7 +307,7 @@ export const useScrollPosition = createStore<number>({
 - There is one limiter per store key and SWR cache, shared by every component using the store and by `setState` outside React. It is created at the first write; a different `rateLimit` passed later for the same key is not read.
 - A write still waiting when the last component using the store unmounts is written right away. A page that is closed (a tab, an extension popup) does not unmount its components, so a waiting write is lost there: keep `delay` short in such pages.
 
-`customFunction` replaces the built-in debounce and throttle. It receives the write function and `delay`, and returns the function called on every change. The write function never rejects: its errors go to `onError`. A write held by `customFunction` is not written early on unmount.
+`customFunction` replaces the built-in debounce and throttle. It receives the write function and `delay`, and returns the function called on every change. The write function never rejects: its errors go to `onError`. A write held by `customFunction` is not written early on unmount. The library cannot see when your function will write, so changes from `persistor.subscribe` are applied even while it holds a write.
 ```ts
 // file: stores/notes.ts
 import type { StateKey } from 'swr-global-state';
@@ -347,7 +349,8 @@ export default useNotes;
 # Errors
 - An error from `onGet` goes to `onError`. With `retryOnError: true` (the default) it is also thrown to SWR, which sets `error` in the response and retries with [its error retry](https://swr.vercel.app/docs/error-handling#error-retry). With `retryOnError: false` the store keeps the cached value, or `initial`.
 - An error from `onSet`, thrown or rejected, goes to `onError` only, whatever `retryOnError` is. The state keeps the new value.
-- Without `onError`, `onSet` errors are dropped.
+- An error thrown by `subscribe` goes to `onError`. The store then works without following outside changes, until its components mount again.
+- Without `onError`, `onSet` and `subscribe` errors are dropped.
 ```ts
 // file: stores/profile.ts
 import { createStore } from 'swr-global-state';
@@ -367,22 +370,50 @@ export default useProfile;
 ```
 
 # Equality
-Before an update, the new value is compared with the current one. If they are equal, the state does not change and `onSet` does not run. The default comparison is `Object.is`, then `JSON.stringify` of both values, with `Map` and `Set` compared by their entries. A value JSON cannot encode (a `BigInt`, a circular object) is equal only to itself.
+Before an update, the new value is compared with the current one. If they are equal, the store keeps the current value: the state does not change, components do not re-render and `onSet` does not run.
 
-Pass `isEqual` to decide yourself, for example for large objects or class instances:
+The default is `deepEqual`, exported from `swr-global-state`. It compares content and stops at the first difference:
+- primitives with `Object.is`: `NaN` equals `NaN`, `0` and `-0` differ;
+- plain objects by their own enumerable fields in any order, arrays item by item;
+- `Date` by time, `RegExp` by source and flags, `Map` and `Set` by their entries in any order, typed arrays, `DataView` and `ArrayBuffer` by bytes;
+- circular values by their shape.
+
+Values with different prototypes differ. A class instance is compared by what its `toJSON` returns when it has one (`URL`, many date and decimal libraries), otherwise by its own enumerable fields. An instance with no own enumerable field (`Error`, `URLSearchParams`, a class with only `#private` fields) is equal only to itself.
+
+A deep comparison costs time on every update, more for a larger state. Pass `isEqual` to choose another one:
+- `Object.is`, for state you update immutably, like React state (`setState(prev => ({ ...prev, done: true }))`). A new object is always a change, even with the same content.
+- `shallowEqual`, also exported: one level, each field (or array item) compared with `Object.is`, like `React.memo`.
+- Your own function, for example for a large value that carries a revision or a timestamp:
 ```ts
-// file: stores/document.ts
+// file: stores/transcript.ts
 import { createStore } from 'swr-global-state';
 
-type Doc = { id: string; revision: number; body: string; };
+type Transcript = { id: string; updatedAt: number; lines: string[]; };
 
-const useDocument = createStore<Doc>({
-  key: '@app/document',
-  initial: { id: '', revision: 0, body: '' },
-  isEqual: (a, b) => a.id === b.id && a.revision === b.revision
+const useTranscript = createStore<Transcript>({
+  key: '@app/transcript',
+  initial: { id: '', updatedAt: 0, lines: [] },
+  // thousands of lines; updatedAt changes on every edit
+  isEqual: (a, b) => a.id === b.id && a.updatedAt === b.updatedAt
 });
 
-export default useDocument;
+export default useTranscript;
+```
+```ts
+// file: stores/ui.ts
+import { createStore, shallowEqual } from 'swr-global-state';
+
+export const useEditor = createStore({
+  key: '@app/editor',
+  initial: { text: '', cursor: 0 },
+  isEqual: Object.is
+});
+
+export const useFilters = createStore({
+  key: '@app/filters',
+  initial: { query: '', tags: [] as string[] },
+  isEqual: shallowEqual
+});
 ```
 
 # Outside React

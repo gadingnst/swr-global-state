@@ -33,6 +33,7 @@ export function createStore<T, E = any>(data: StoreParams<T>, swrConfig?: SWRCon
 }
 
 export * from './lib/useStore';
+export { deepEqual, shallowEqual } from './lib/equality';
 
 const sgs = {
   createStore,

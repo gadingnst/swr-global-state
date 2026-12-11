@@ -72,23 +72,27 @@ export function useStore<T, E = any>(
     revalidateOnReconnect: false,
     refreshWhenHidden: false,
     refreshWhenOffline: false,
+    // The store keeps the current value when `isEqual` finds no change, so a new reference is a change.
+    // SWR's own default can miss one (it sees no difference between two Maps, for example).
+    compare: Object.is,
     ...swrConfig
   });
 
   const { data: state, mutate, error, isLoading } = swrResponse;
-  const latest = useRef({ data, state });
-  latest.current = { data, state };
+  // SWR's bound `mutate` writes the hook's current key, so a kept `setState` uses that key's entry too.
+  const latest = useRef({ data, state, entry });
+  latest.current = { data, state, entry };
 
   const setState: StateMutator<T> = useCallback(
     (value: T | StateMutatorCallback<T>, opts?: boolean | MutatorOptions<T>) => {
-      const { data: params, state: renderedState } = latest.current;
+      const { data: params, state: renderedState, entry: current } = latest.current;
       const mutateOpts = typeof opts === 'boolean'
         ? { revalidate: opts }
         : opts ? { ...opts } : { revalidate: false };
 
-      mutate(createMutator(entry, params, value, renderedState as T), mutateOpts);
+      mutate(createMutator(current, params, value, renderedState as T), mutateOpts);
     },
-    [mutate, entry]
+    [mutate]
   );
 
   useEffect(() => {
