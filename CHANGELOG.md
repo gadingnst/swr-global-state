@@ -21,8 +21,14 @@ No breaking changes: existing stores, persistors and imports work as before.
 - `swr-global-state/persistors`: `createLocalStoragePersistor()` and `createSessionStoragePersistor()`, with `serialize`/`deserialize` options and `subscribe` through the `storage` event.
 - `createStore` hooks have `key`, `getState()` and `setState()` for use outside React (on SWR's default cache).
 - Exported types: `RateLimitConfig`, `RateLimitType`, `StoreHook`, `StoreResponse`, `StoreResult`.
+- `deepEqual` (the default `isEqual`) and `shallowEqual` (one level, `Object.is` per field), exported from `swr-global-state`.
 
 ### Changed
+- The default `isEqual` is `deepEqual` instead of `Object.is` then `JSON.stringify`. It stops at the first difference and builds no strings. Compared with the JSON comparison:
+  - Now different, so written (at most one extra `onSet`): a field set to `undefined` and a missing field; `NaN` or `Infinity` and `null`; `0` and `-0`; two different functions or symbols inside an object; a plain object and a class instance with the same fields; typed arrays of different types with the same numbers; a `Date` and its ISO string.
+  - Now different where JSON saw `{}` and dropped the update: `RegExp`, `ArrayBuffer`, `DataView`, and class instances with no own enumerable field (`Error`, `URLSearchParams`, classes with only `#private` fields), which are now equal only to themselves.
+  - Now equal, so not written again: the same fields in another order; a `Map` or `Set` with the same entries in another order; equal `BigInt`s inside an object; circular values of the same shape.
+  - Unchanged: a class instance with `toJSON` (`URL`, many date and decimal libraries) is compared by what `toJSON` returns. Other class instances with the same prototype are compared by their own enumerable fields.
 - SWR's `compare` option is `Object.is`. SWR re-renders a component only when `compare` sees a change, and its default in recent swr versions sees none between two `Map`s or two `Set`s: a new one was persisted but not shown. The store keeps the current value when `isEqual` finds no change, so a new reference is a change. A `compare` passed in the SWR options still wins.
 - `isPersisting` is `true` while any asynchronous `onSet` runs, in every component using the store. Before, it only covered rate-limited writes, and only in the component that started them.
 - The package no longer ships type declarations of its own tests (`dist/test`).

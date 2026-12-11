@@ -101,7 +101,7 @@ The hook behind `createStore`, for when you want to pass the options yourself. `
 | `onError` | `(error: Error) => void` | none | Receives errors thrown by `persistor.onGet`, `persistor.onSet` and `persistor.subscribe`. See [Errors](#errors). |
 | `retryOnError` | `boolean` | `true` | What happens when `onGet` fails: `true` lets SWR retry and sets `error`; `false` keeps the cached value or `initial`. |
 | `rateLimit` | `{ type: 'debounce' \| 'throttle', delay: number, customFunction? }` | none | Limits how often `onSet` runs. See [Rate limiting](#rate-limiting). |
-| `isEqual` | `(a: T, b: T) => boolean` | `Object.is`, then JSON | A new value equal to the current one does not update the state and is not persisted. See [Equality](#equality). |
+| `isEqual` | `(a: T, b: T) => boolean` | `deepEqual` | A new value equal to the current one does not update the state and is not persisted. See [Equality](#equality). |
 
 ## The returned tuple
 ```ts
@@ -368,22 +368,50 @@ export default useProfile;
 ```
 
 # Equality
-Before an update, the new value is compared with the current one. If they are equal, the state does not change and `onSet` does not run. The default comparison is `Object.is`, then `JSON.stringify` of both values, with `Map` and `Set` compared by their entries. A value JSON cannot encode (a `BigInt`, a circular object) is equal only to itself.
+Before an update, the new value is compared with the current one. If they are equal, the store keeps the current value: the state does not change, components do not re-render and `onSet` does not run.
 
-Pass `isEqual` to decide yourself, for example for large objects or class instances:
+The default is `deepEqual`, exported from `swr-global-state`. It compares content and stops at the first difference:
+- primitives with `Object.is`: `NaN` equals `NaN`, `0` and `-0` differ;
+- plain objects by their own enumerable fields in any order, arrays item by item;
+- `Date` by time, `RegExp` by source and flags, `Map` and `Set` by their entries in any order, typed arrays, `DataView` and `ArrayBuffer` by bytes;
+- circular values by their shape.
+
+Values with different prototypes differ. A class instance is compared by what its `toJSON` returns when it has one (`URL`, many date and decimal libraries), otherwise by its own enumerable fields. An instance with no own enumerable field (`Error`, `URLSearchParams`, a class with only `#private` fields) is equal only to itself.
+
+A deep comparison costs time on every update, more for a larger state. Pass `isEqual` to choose another one:
+- `Object.is`, for state you update immutably, like React state (`setState(prev => ({ ...prev, done: true }))`). A new object is always a change, even with the same content.
+- `shallowEqual`, also exported: one level, each field (or array item) compared with `Object.is`, like `React.memo`.
+- Your own function, for example for a large value that carries a revision or a timestamp:
 ```ts
-// file: stores/document.ts
+// file: stores/transcript.ts
 import { createStore } from 'swr-global-state';
 
-type Doc = { id: string; revision: number; body: string; };
+type Transcript = { id: string; updatedAt: number; lines: string[]; };
 
-const useDocument = createStore<Doc>({
-  key: '@app/document',
-  initial: { id: '', revision: 0, body: '' },
-  isEqual: (a, b) => a.id === b.id && a.revision === b.revision
+const useTranscript = createStore<Transcript>({
+  key: '@app/transcript',
+  initial: { id: '', updatedAt: 0, lines: [] },
+  // thousands of lines; updatedAt changes on every edit
+  isEqual: (a, b) => a.id === b.id && a.updatedAt === b.updatedAt
 });
 
-export default useDocument;
+export default useTranscript;
+```
+```ts
+// file: stores/ui.ts
+import { createStore, shallowEqual } from 'swr-global-state';
+
+export const useEditor = createStore({
+  key: '@app/editor',
+  initial: { text: '', cursor: 0 },
+  isEqual: Object.is
+});
+
+export const useFilters = createStore({
+  key: '@app/filters',
+  initial: { query: '', tags: [] as string[] },
+  isEqual: shallowEqual
+});
 ```
 
 # Outside React

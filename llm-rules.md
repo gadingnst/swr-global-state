@@ -28,7 +28,7 @@ function Counter() {
 - `onError` (optional): `(error: Error) => void`, receives `onGet`, `onSet` and `subscribe` errors.
 - `retryOnError` (optional, default `true`): only for `onGet`. `true` rethrows to SWR (sets `error`, SWR retries); `false` keeps the cached value or `initial`.
 - `rateLimit` (optional): `{ type: 'debounce' | 'throttle', delay: number, customFunction?: (write, delay) => (key, data) => void }`.
-- `isEqual` (optional): `(a: T, b: T) => boolean`. Equal values do not update the state and are not persisted. Default: `Object.is`, then JSON comparison (Map and Set by entries; BigInt or circular values are equal only to themselves).
+- `isEqual` (optional): `(a: T, b: T) => boolean`. Equal values do not update the state, do not re-render and are not persisted. Default: `deepEqual` (content: plain objects and arrays, Date, RegExp, Map and Set in any order, typed arrays, circular values; different prototypes differ; class instances by `toJSON` if they have it, else own enumerable fields, else only equal to themselves). Also exported: `shallowEqual` (one level, `Object.is` per field). `Object.is` suits immutable updates.
 
 ## Return value
 `[state, setState, response]`:
@@ -85,5 +85,5 @@ They use SWR's default cache only (not a custom `SWRConfig` provider), do not ca
 4. Use the built-in persistors for web storage instead of hand-written `localStorage` code.
 5. Use `rateLimit` for state that changes often (typing, scrolling, sliders).
 6. Pass `onError` when a persistor can fail (quota, network, permissions).
-7. Pass `isEqual` for large objects or class instances.
+7. For large state pass a cheaper `isEqual`: `Object.is` with immutable updates, `shallowEqual`, or a revision field (`(a, b) => a.updatedAt === b.updatedAt`).
 8. Use `response.mutate` only when a change must not be persisted.

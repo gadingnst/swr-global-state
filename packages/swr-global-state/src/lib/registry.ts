@@ -1,5 +1,5 @@
 import type { Cache, Key, ScopedMutator } from 'swr';
-import { defaultIsEqual } from './equality';
+import { deepEqual } from './equality';
 import type { StateMutatorCallback, StoreParams } from './types';
 import { createRateLimiter, isPromiseLike, type RateLimiter } from './utils';
 
@@ -86,7 +86,7 @@ export function createMutator<T>(
   data: T|StateMutatorCallback<T>,
   fallback: T
 ) {
-  const isEqual = params.isEqual ?? defaultIsEqual;
+  const isEqual = params.isEqual ?? deepEqual;
   const commit = (current: T, next: T): T => {
     if (isEqual(current, next)) return current;
     persist(entry, params, next);
@@ -120,7 +120,7 @@ function applyExternalChange<T>(
   if (entry.writes > 0 || entry.limiter?.isPending()) return;
   const next = value ?? params.initial;
   const current = cache.get(cacheKey)?.data;
-  const isEqual = params.isEqual ?? defaultIsEqual;
+  const isEqual = params.isEqual ?? deepEqual;
   if (current !== undefined && isEqual(current, next)) return;
   entry.changes += 1;
   mutate(params.key, next, { revalidate: false });
