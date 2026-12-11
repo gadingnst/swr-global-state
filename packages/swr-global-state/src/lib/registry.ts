@@ -126,7 +126,10 @@ function applyExternalChange<T>(
   mutate(params.key, next, { revalidate: false });
 }
 
-/** Registers a mounted component; the first one opens the persistor subscription. */
+/**
+ * Registers a mounted component; the first one opens the persistor subscription.
+ * A `subscribe` that throws (storage blocked in this context) goes to `onError`.
+ */
 export function retainEntry<T>(
   entry: StoreEntry,
   cache: Cache,
@@ -135,11 +138,15 @@ export function retainEntry<T>(
   params: StoreParams<T>
 ) {
   entry.mounted += 1;
-  const { persistor } = params;
+  const { persistor, onError } = params;
   if (entry.mounted > 1 || !cacheKey || !persistor?.subscribe) return;
-  entry.unsubscribe = persistor.subscribe(params.key, value => {
-    applyExternalChange(entry, cache, cacheKey, mutate, params, value);
-  });
+  try {
+    entry.unsubscribe = persistor.subscribe(params.key, value => {
+      applyExternalChange(entry, cache, cacheKey, mutate, params, value);
+    });
+  } catch (error) {
+    onError?.(error as Error);
+  }
 }
 
 /** Unregisters a component; the last one closes the subscription and flushes a pending write. */

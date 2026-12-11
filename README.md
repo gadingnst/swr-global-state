@@ -98,7 +98,7 @@ The hook behind `createStore`, for when you want to pass the options yourself. `
 | `key` | `string`, array, or any [SWR key](https://swr.vercel.app/docs/arguments) | required | Identifies the store in the SWR cache. Array and object keys are serialized with SWR's `unstable_serialize`. |
 | `initial` | `T` | required | The state before anything is set or loaded. |
 | `persistor` | `StatePersistor<T>` | none | Loads and saves the state. See [Persisted state](#persisted-state). |
-| `onError` | `(error: Error) => void` | none | Receives errors thrown by `persistor.onGet` and `persistor.onSet`. See [Errors](#errors). |
+| `onError` | `(error: Error) => void` | none | Receives errors thrown by `persistor.onGet`, `persistor.onSet` and `persistor.subscribe`. See [Errors](#errors). |
 | `retryOnError` | `boolean` | `true` | What happens when `onGet` fails: `true` lets SWR retry and sets `error`; `false` keeps the cached value or `initial`. |
 | `rateLimit` | `{ type: 'debounce' \| 'throttle', delay: number, customFunction? }` | none | Limits how often `onSet` runs. See [Rate limiting](#rate-limiting). |
 | `isEqual` | `(a: T, b: T) => boolean` | `Object.is`, then JSON | A new value equal to the current one does not update the state and is not persisted. See [Equality](#equality). |
@@ -188,7 +188,7 @@ export default useTheme;
   ```
 - A stored value that `deserialize` cannot read makes `onGet` throw: it goes to `onError`, see [Errors](#errors).
 - `createLocalStoragePersistor` follows changes made in other tabs through the browser's `storage` event. `createSessionStoragePersistor` works the same way with `sessionStorage`, whose `storage` event only reaches other documents of the same tab (iframes).
-- Both throw `localStorage is not available in this context` (or `sessionStorage`) where the storage does not exist, such as a service worker.
+- Both throw `localStorage is not available in this context` (or `sessionStorage`) where the storage does not exist, such as a service worker. Where the browser blocks the storage (some sandboxed or third-party iframes) it throws a `SecurityError` itself. In a store, both go to `onError`.
 
 ## Writing a persistor
 Any storage works. A reusable one, in TypeScript:
@@ -347,7 +347,8 @@ export default useNotes;
 # Errors
 - An error from `onGet` goes to `onError`. With `retryOnError: true` (the default) it is also thrown to SWR, which sets `error` in the response and retries with [its error retry](https://swr.vercel.app/docs/error-handling#error-retry). With `retryOnError: false` the store keeps the cached value, or `initial`.
 - An error from `onSet`, thrown or rejected, goes to `onError` only, whatever `retryOnError` is. The state keeps the new value.
-- Without `onError`, `onSet` errors are dropped.
+- An error thrown by `subscribe` goes to `onError`. The store then works without following outside changes, until its components mount again.
+- Without `onError`, `onSet` and `subscribe` errors are dropped.
 ```ts
 // file: stores/profile.ts
 import { createStore } from 'swr-global-state';

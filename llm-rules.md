@@ -25,7 +25,7 @@ function Counter() {
 - `key` (required): `StateKey` (any SWR key). Array keys are serialized with `unstable_serialize`.
 - `initial` (required): `T`.
 - `persistor` (optional): `StatePersistor<T>`, see below.
-- `onError` (optional): `(error: Error) => void`, receives `onGet` and `onSet` errors.
+- `onError` (optional): `(error: Error) => void`, receives `onGet`, `onSet` and `subscribe` errors.
 - `retryOnError` (optional, default `true`): only for `onGet`. `true` rethrows to SWR (sets `error`, SWR retries); `false` keeps the cached value or `initial`.
 - `rateLimit` (optional): `{ type: 'debounce' | 'throttle', delay: number, customFunction?: (write, delay) => (key, data) => void }`.
 - `isEqual` (optional): `(a: T, b: T) => boolean`. Equal values do not update the state and are not persisted. Default: `Object.is`, then JSON comparison (Map and Set by entries; BigInt or circular values are equal only to themselves).
@@ -68,6 +68,7 @@ type StatePersistor<T> = {
 ## Errors
 - `onGet` error: `onError`, then rethrown to SWR if `retryOnError` is `true`.
 - `onSet` error (thrown or rejected): `onError` only. The state keeps the new value. Without `onError` it is dropped.
+- `subscribe` error (thrown, e.g. storage blocked): `onError` only; the store does not follow outside changes until it mounts again.
 
 ## Outside React
 `createStore` returns the hook with:

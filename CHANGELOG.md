@@ -16,7 +16,7 @@ No breaking changes: existing stores, persistors and imports work as before.
 
 ### Added
 - `isEqual(a, b)` option to decide when a new value equals the current one.
-- `persistor.subscribe(key, onChange)`: follows changes made in another tab, window or extension page, without persisting them again.
+- `persistor.subscribe(key, onChange)`: follows changes made in another tab, window or extension page, without persisting them again. An error it throws goes to `onError`.
 - `swr-global-state/persistors`: `createLocalStoragePersistor()` and `createSessionStoragePersistor()`, with `serialize`/`deserialize` options and `subscribe` through the `storage` event.
 - `createStore` hooks have `key`, `getState()` and `setState()` for use outside React (on SWR's default cache).
 - Exported types: `RateLimitConfig`, `RateLimitType`, `StoreHook`, `StoreResponse`, `StoreResult`.

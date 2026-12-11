@@ -108,6 +108,64 @@ describe('createLocalStoragePersistor', () => {
   });
 });
 
+describe('storage that cannot be used', () => {
+  function replaceLocalStorage(get: () => Storage | undefined) {
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', { configurable: true, get });
+    return () => Object.defineProperty(window, 'localStorage', descriptor!);
+  }
+
+  it('sends a blocked localStorage to onError and keeps initial', async() => {
+    const restore = replaceLocalStorage(() => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    });
+    try {
+      const onError = vi.fn();
+      const useCount = createStore({
+        key: '@test/ls-blocked',
+        initial: 1,
+        persistor: createLocalStoragePersistor<number>(),
+        onError,
+        retryOnError: false
+      });
+
+      const { result } = renderHook(() => useCount(), { wrapper: createWrapper() });
+      await waitFor(() => expect(result.current[2].isLoading).toBe(false));
+
+      expect(result.current[0]).toBe(1);
+      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ name: 'SecurityError' }));
+    } finally {
+      restore();
+    }
+  });
+
+  it('names the missing storage in the error', async() => {
+    const restore = replaceLocalStorage(() => undefined);
+    try {
+      const onError = vi.fn();
+      const useCount = createStore({
+        key: '@test/ls-missing',
+        initial: 1,
+        persistor: createLocalStoragePersistor<number>(),
+        onError,
+        retryOnError: false
+      });
+
+      const { result } = renderHook(() => useCount(), { wrapper: createWrapper() });
+      await waitFor(() => expect(result.current[2].isLoading).toBe(false));
+      act(() => result.current[1](2));
+
+      await waitFor(() => expect(result.current[0]).toBe(2));
+      // subscribe, onGet and onSet each report it
+      expect(onError.mock.calls.map(([error]) => error.message)).toEqual(
+        Array(3).fill('swr-global-state: localStorage is not available in this context')
+      );
+    } finally {
+      restore();
+    }
+  });
+});
+
 describe('createSessionStoragePersistor', () => {
   it('writes to sessionStorage', async() => {
     const useCount = createStore({

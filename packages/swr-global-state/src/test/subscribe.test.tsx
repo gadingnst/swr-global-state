@@ -102,4 +102,27 @@ describe('persistor.subscribe', () => {
     expect(result.current[0]).toBe(9);
     expect(persistor.onSet).not.toHaveBeenCalled();
   });
+
+  it('sends a subscribe error to onError instead of crashing the component', async() => {
+    const onError = vi.fn();
+    const useCount = createStore<number>({
+      key: '@test/sub-throws',
+      initial: 0,
+      persistor: {
+        onGet: () => 2,
+        onSet: vi.fn(),
+        subscribe: () => {
+          throw new Error('storage blocked');
+        }
+      },
+      onError
+    });
+
+    const { result } = renderHook(() => useCount(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current[0]).toBe(2));
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'storage blocked' }));
+    act(() => result.current[1](3));
+    await waitFor(() => expect(result.current[0]).toBe(3));
+  });
 });
