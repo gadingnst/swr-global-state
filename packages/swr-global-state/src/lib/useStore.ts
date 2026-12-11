@@ -39,7 +39,7 @@ export function useStore<T, E = any>(
     retryOnError = true
   } = data;
 
-  const { cache } = useSWRConfig();
+  const { cache, mutate: cacheMutate } = useSWRConfig();
   const cacheKey = unstable_serialize(key);
   const entry = getEntry(cache, cacheKey);
   const [isPersisting, setIsPersisting] = useState(() => entry.writes > 0);
@@ -93,12 +93,12 @@ export function useStore<T, E = any>(
   useEffect(() => {
     entry.listeners.add(setIsPersisting);
     setIsPersisting(entry.writes > 0);
-    retainEntry(entry);
+    retainEntry(entry, cache, cacheKey, cacheMutate, latest.current.data);
     return () => {
       entry.listeners.delete(setIsPersisting);
       releaseEntry(entry);
     };
-  }, [entry]);
+  }, [entry, cache, cacheKey, cacheMutate]);
 
   const returnObject = useMemo(() => ({
     ...swrResponse,

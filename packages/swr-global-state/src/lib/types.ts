@@ -8,7 +8,7 @@ export type StateMutatorCallback<T> = (currentData: T) => T|Promise<T>;
 export type StateMutator<T> = (data: T|StateMutatorCallback<T>, opts?: boolean|MutatorOptions<T>) => void;
 
 /**
- * Object to handle custom cache, it consists of `onSet` and `onGet`.
+ * Object to handle custom cache, it consists of `onSet`, `onGet` and an optional `subscribe`.
  * @see https://github.com/gadingnst/swr-global-state#persisted-state
  */
 export type StatePersistor<T = any> = {
@@ -27,6 +27,17 @@ export type StatePersistor<T = any> = {
    * @returns {T|Promise<T>} the stored state
    */
   onGet: (key: StateKey) => T|Promise<T>;
+  /**
+   * Optional. Listens for changes made outside this JavaScript context (another tab, another
+   * extension page) and returns a function that stops listening. Called once per store key while
+   * at least one component uses the store. Call `onChange` with the new value, or with `null` or
+   * `undefined` when the value was removed (the store goes back to `initial`). A value received this
+   * way updates the state without calling `onSet` again.
+   * @param {StateKey} key is the store key
+   * @param onChange receives the new value
+   * @returns a function that removes the listener
+   */
+  subscribe?: (key: StateKey, onChange: (data: T|null|undefined) => void) => () => void;
 };
 
 export interface StoreParams<T> {

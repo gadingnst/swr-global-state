@@ -1,11 +1,11 @@
-import type { Cache, Key } from 'swr';
+import type { Cache, Key, ScopedMutator } from 'swr';
 import { defaultIsEqual } from './equality';
 import type { StateMutatorCallback, StoreParams } from './types';
 import { createRateLimiter, isPromiseLike, type RateLimiter } from './utils';
 
 /**
  * Shared state of one store key in one SWR cache: its rate limiter, the persist
- * writes in flight and the components using it.
+ * writes in flight, the components using it and the persistor subscription.
  */
 export type StoreEntry = {
   params?: StoreParams<any>;
@@ -13,6 +13,7 @@ export type StoreEntry = {
   writes: number;
   mounted: number;
   listeners: Set<(isPersisting: boolean) => void>;
+  unsubscribe?: () => void;
 };
 
 const registry = new WeakMap<Cache, Map<string, StoreEntry>>();
@@ -101,14 +102,47 @@ export function createMutator<T>(
   };
 }
 
-/** Registers a mounted component. */
-export function retainEntry(entry: StoreEntry) {
-  entry.mounted += 1;
+/**
+ * Applies a value from `persistor.subscribe` to the cache without persisting it again.
+ * Ignored while a write of this context is pending or running: that write is newer.
+ */
+function applyExternalChange<T>(
+  entry: StoreEntry,
+  cache: Cache,
+  cacheKey: string,
+  mutate: ScopedMutator,
+  params: StoreParams<T>,
+  value: T|null|undefined
+) {
+  if (entry.writes > 0 || entry.limiter?.isPending()) return;
+  const next = value ?? params.initial;
+  const current = cache.get(cacheKey)?.data;
+  const isEqual = params.isEqual ?? defaultIsEqual;
+  if (current !== undefined && isEqual(current, next)) return;
+  mutate(params.key, next, { revalidate: false });
 }
 
-/** Unregisters a component; the last one flushes a pending write. */
+/** Registers a mounted component; the first one opens the persistor subscription. */
+export function retainEntry<T>(
+  entry: StoreEntry,
+  cache: Cache,
+  cacheKey: string,
+  mutate: ScopedMutator,
+  params: StoreParams<T>
+) {
+  entry.mounted += 1;
+  const { persistor } = params;
+  if (entry.mounted > 1 || !cacheKey || !persistor?.subscribe) return;
+  entry.unsubscribe = persistor.subscribe(params.key, value => {
+    applyExternalChange(entry, cache, cacheKey, mutate, params, value);
+  });
+}
+
+/** Unregisters a component; the last one closes the subscription and flushes a pending write. */
 export function releaseEntry(entry: StoreEntry) {
   entry.mounted -= 1;
   if (entry.mounted > 0) return;
+  entry.unsubscribe?.();
+  entry.unsubscribe = undefined;
   entry.limiter?.flush();
 }
