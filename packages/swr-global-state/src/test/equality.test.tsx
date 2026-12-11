@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useStore } from '../index';
-import { createWrapper } from './test-utils';
+import { createWrapper, sleep } from './test-utils';
 
 type Node = { name: string; self?: Node; };
 
@@ -105,5 +105,27 @@ describe('equality check before an update', () => {
 
     expect(result.current[0]).toEqual({ id: 1, at: 0 });
     expect(onSet).not.toHaveBeenCalled();
+  });
+
+  it('treats a BigInt or circular value as equal to itself', async() => {
+    const onSet = vi.fn();
+    const node = circular('a');
+    const wrapper = createWrapper();
+    const big = renderHook(
+      () => useStore({ key: '@test/eq-self-bigint', initial: BigInt(1), persistor: { onSet, onGet: () => BigInt(1) } }),
+      { wrapper }
+    );
+    const tree = renderHook(
+      () => useStore({ key: '@test/eq-self-circular', initial: node, persistor: { onSet, onGet: () => node } }),
+      { wrapper }
+    );
+    await waitFor(() => expect(tree.result.current[2].isLoading).toBe(false));
+
+    act(() => big.result.current[1](BigInt(1)));
+    act(() => tree.result.current[1](node));
+    await act(() => sleep(20));
+
+    expect(onSet).not.toHaveBeenCalled();
+    expect(tree.result.current[0]).toBe(node);
   });
 });

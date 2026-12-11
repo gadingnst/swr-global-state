@@ -92,6 +92,25 @@ describe('createLocalStoragePersistor', () => {
     setItem.mockRestore();
   });
 
+  it('goes back to initial when another tab removes the key, without deserializing null', async() => {
+    window.localStorage.setItem('@test/ls-removed', 'a,b');
+    const useTags = createStore<string[]>({
+      key: '@test/ls-removed',
+      initial: [],
+      persistor: createLocalStoragePersistor<string[]>({
+        serialize: tags => tags.join(','),
+        deserialize: raw => raw.split(',')
+      })
+    });
+
+    const { result } = renderHook(() => useTags(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current[0]).toEqual(['a', 'b']));
+
+    act(() => fireStorage({ key: '@test/ls-removed', oldValue: 'a,b', newValue: null }));
+
+    await waitFor(() => expect(result.current[0]).toEqual([]));
+  });
+
   it('ignores storage events from sessionStorage', async() => {
     const useCount = createStore({
       key: '@test/ls-area',

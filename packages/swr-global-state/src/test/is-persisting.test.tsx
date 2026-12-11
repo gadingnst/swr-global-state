@@ -28,4 +28,30 @@ describe('isPersisting', () => {
     await waitFor(() => expect(a.result.current[2].isPersisting).toBe(false));
     expect(b.result.current[2].isPersisting).toBe(false);
   });
+
+  it('stays true until the last of several overlapping writes finishes', async() => {
+    const finishes: Array<() => void> = [];
+    const onSet = vi.fn(() => new Promise<void>(resolve => {
+      finishes.push(resolve);
+    }));
+    const useCount = createStore<number>({
+      key: '@test/is-persisting-overlap',
+      initial: 0,
+      persistor: { onSet, onGet: () => 0 }
+    });
+
+    const { result } = renderHook(() => useCount(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current[2].isLoading).toBe(false));
+
+    act(() => result.current[1](1));
+    act(() => result.current[1](2));
+    await waitFor(() => expect(onSet).toHaveBeenCalledTimes(2));
+    expect(result.current[2].isPersisting).toBe(true);
+
+    await act(async() => finishes[0]());
+    expect(result.current[2].isPersisting).toBe(true);
+
+    await act(async() => finishes[1]());
+    await waitFor(() => expect(result.current[2].isPersisting).toBe(false));
+  });
 });

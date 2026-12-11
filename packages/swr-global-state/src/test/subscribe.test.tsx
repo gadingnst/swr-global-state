@@ -125,4 +125,22 @@ describe('persistor.subscribe', () => {
     act(() => result.current[1](3));
     await waitFor(() => expect(result.current[0]).toBe(3));
   });
+
+  it('lets an async update finish when an external value equals the current one', async() => {
+    const { persistor, change } = subscribablePersistor(1);
+    const useCount = createStore<number>({ key: '@test/sub-equal-echo', initial: 0, persistor });
+
+    const { result } = renderHook(() => useCount(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current[0]).toBe(1));
+
+    act(() => result.current[1](async() => {
+      await sleep(20);
+      return 5;
+    }));
+    act(() => change(1));
+    await act(() => sleep(50));
+
+    expect(result.current[0]).toBe(5);
+    expect(persistor.onSet).toHaveBeenCalledWith('@test/sub-equal-echo', 5);
+  });
 });
