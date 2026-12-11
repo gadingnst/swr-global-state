@@ -7,7 +7,7 @@
   "main": "dist/index.js",
   "typings": "dist/index.d.ts",
   "module": "dist/swr-global-state.esm.js",
-  "homepage": "https://swr-global-state-demo.gading.dev",
+  "homepage": "https://github.com/gadingnst/swr-global-state#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/gadingnst/swr-global-state.git"
