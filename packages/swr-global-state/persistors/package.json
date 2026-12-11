@@ -1,0 +1,6 @@
+{
+  "main": "../dist/persistors.js",
+  "module": "../dist/persistors.esm.js",
+  "types": "../dist/persistors.d.ts",
+  "sideEffects": false
+}

@@ -21,7 +21,8 @@
     "url": "https://github.com/gadingnst/swr-global-state/issues"
   },
   "files": [
-    "packages/swr-global-state/dist"
+    "packages/swr-global-state/dist",
+    "persistors"
   ],
   "scripts": {
     "build": "turbo run build",

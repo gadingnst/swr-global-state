@@ -1,0 +1,6 @@
+{
+  "main": "../packages/swr-global-state/dist/persistors.js",
+  "module": "../packages/swr-global-state/dist/persistors.esm.js",
+  "types": "../packages/swr-global-state/dist/persistors.d.ts",
+  "sideEffects": false
+}

@@ -16,14 +16,15 @@
     "url": "https://github.com/gadingnst/swr-global-state/issues"
   },
   "files": [
-    "dist"
+    "dist",
+    "persistors"
   ],
   "engines": {
     "node": ">=18"
   },
   "scripts": {
     "start": "vite build --watch",
-    "build": "vite build && tsc --emitDeclarationOnly --outDir dist",
+    "build": "vite build && tsc -p tsconfig.build.json --emitDeclarationOnly --outDir dist",
     "lint": "tsc --noEmit && eslint src --max-warnings 0",
     "lint:fix": "tsc --noEmit && eslint src --fix",
     "test": "vitest run",
@@ -39,6 +40,14 @@
     },
     {
       "path": "dist/swr-global-state.esm.js",
+      "limit": "10 KB"
+    },
+    {
+      "path": "dist/persistors.js",
+      "limit": "10 KB"
+    },
+    {
+      "path": "dist/persistors.esm.js",
       "limit": "10 KB"
     }
   ],
