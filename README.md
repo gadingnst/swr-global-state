@@ -6,6 +6,8 @@
 
 Global state for React components, kept in the [SWR](https://swr.vercel.app) cache. A store is a hook that works like `useState`, shared by every component that uses it. No provider, reducer or dispatcher to set up. Optional: persistence (`localStorage`, `sessionStorage`, `chrome.storage`, AsyncStorage or your own), rate-limited writes, and access from outside React.
 
+Plans for 2.x and 3.0 are in the [roadmap](https://github.com/gadingnst/swr-global-state/blob/main/ROADMAP.md).
+
 # Table of Contents
 - [Install](#install)
 - [Quick start](#quick-start)
