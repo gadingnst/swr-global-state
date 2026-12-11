@@ -84,4 +84,22 @@ describe('persistor.subscribe', () => {
     expect(result.current[0]).toBe(1);
     expect(persistor.onSet).toHaveBeenCalledWith('@test/sub-pending', 1);
   });
+
+  it('drops an async update that an external change replaced', async() => {
+    const { persistor, change } = subscribablePersistor(0);
+    const useCount = createStore<number>({ key: '@test/sub-async', initial: 0, persistor });
+
+    const { result } = renderHook(() => useCount(), { wrapper: createWrapper() });
+    await waitFor(() => expect(persistor.onGet).toHaveBeenCalled());
+
+    act(() => result.current[1](async() => {
+      await sleep(20);
+      return 5;
+    }));
+    act(() => change(9));
+    await act(() => sleep(50));
+
+    expect(result.current[0]).toBe(9);
+    expect(persistor.onSet).not.toHaveBeenCalled();
+  });
 });
