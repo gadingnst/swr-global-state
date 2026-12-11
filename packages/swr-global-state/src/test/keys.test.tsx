@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useStore } from '../index';
-import { createWrapper } from './test-utils';
+import { createWrapper, sleep } from './test-utils';
 
 describe('non-string keys', () => {
   it('keeps the state of an array key when another component mounts', async() => {
@@ -38,5 +38,45 @@ describe('non-string keys', () => {
     await act(() => new Promise(resolve => setTimeout(resolve, 20)));
 
     expect(onGet).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a setState kept from an earlier key to the current key, like SWR mutate', async() => {
+    const onSet = vi.fn();
+    const persistor = { onGet: () => 0, onSet };
+    const { result, rerender } = renderHook(
+      ({ id }) => useStore({ key: ['@test/draft', id], initial: 0, persistor }),
+      { wrapper: createWrapper(), initialProps: { id: 'a' } }
+    );
+    const setKept = result.current[1];
+
+    rerender({ id: 'b' });
+    act(() => setKept(5));
+
+    await waitFor(() => expect(result.current[0]).toBe(5));
+    expect(onSet).toHaveBeenCalledTimes(1);
+    expect(onSet).toHaveBeenCalledWith(['@test/draft', 'b'], 5);
+  });
+
+  it('keeps the pending write of the earlier key when a kept setState writes the current key', async() => {
+    const onSet = vi.fn();
+    const params = (id: string) => ({
+      key: ['@test/draft-rl', id],
+      initial: 0,
+      persistor: { onGet: () => 0, onSet },
+      rateLimit: { type: 'debounce', delay: 30 } as const
+    });
+    const wrapper = createWrapper();
+    renderHook(() => useStore(params('a')), { wrapper });
+    const { result, rerender } = renderHook(({ id }) => useStore(params(id)), { wrapper, initialProps: { id: 'a' } });
+    const setKept = result.current[1];
+
+    act(() => setKept(1));
+    rerender({ id: 'b' });
+    act(() => setKept(2));
+    await act(() => sleep(80));
+
+    expect(onSet).toHaveBeenCalledTimes(2);
+    expect(onSet).toHaveBeenCalledWith(['@test/draft-rl', 'a'], 1);
+    expect(onSet).toHaveBeenCalledWith(['@test/draft-rl', 'b'], 2);
   });
 });
