@@ -1,41 +1,27 @@
-import { useRef, useCallback, useState, useMemo, useEffect } from 'react';
-import useSWR, { useSWRConfig } from 'swr';
-import type { Key, SWRConfiguration, SWRResponse, MutatorOptions } from 'swr';
-import { createRateLimitedFunctionWithCleanup, type RateLimitConfig } from './utils';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import useSWR, { unstable_serialize, useSWRConfig } from 'swr';
+import type { MutatorOptions, SWRConfiguration } from 'swr';
+import { createMutator, getEntry, releaseEntry, retainEntry } from './registry';
+import type {
+  StateMutator,
+  StateMutatorCallback,
+  StoreParams,
+  StoreResponse,
+  StoreResult
+} from './types';
 
-export type StateKey = Key;
-export type StateMutatorCallback<T> = (currentData: T) => T|Promise<T>;
-export type StateMutator<T> = (data: T|StateMutatorCallback<T>, opts?: boolean|MutatorOptions<T>) => void;
-
-/**
- * Object to handle custom cache, it consits `onSet` and `onGet` callback.
- * @see https://github.com/gadingnst/swr-global-state#persisted-state
- */
-export type StatePersistor<T = any> = {
-  /**
-   * `onSet` means the callback that to be called when state has triggers changes.
-   * Exampe: use this to set the data to `localStorage` every state changes.
-   * @param {StateKey} key is data key
-   * @param {T} data is new data that has to changed
-   */
-  onSet: (key: StateKey, data: T) => void|Promise<void>;
-  /**
-   * `onGet` means the callback that to be called when initial renders.
-   * Example: use this to get the data from `localStorage`.
-   * @param {StateKey} key is data key
-   * @returns {T|Promise<T>} data to be get on initial render
-   */
-  onGet: (key: StateKey) => T|Promise<T>;
-};
-
-export interface StoreParams<T> {
-  key: StateKey;
-  initial: T;
-  persistor?: StatePersistor<T>;
-  onError?: (error: Error) => void;
-  retryOnError?: boolean;
-  rateLimit?: RateLimitConfig<T>;
-}
+export type {
+  RateLimitConfig,
+  RateLimitType,
+  StateKey,
+  StateMutator,
+  StateMutatorCallback,
+  StatePersistor,
+  StoreHook,
+  StoreParams,
+  StoreResponse,
+  StoreResult
+} from './types';
 
 /**
  * Using global state with SWR helpers
@@ -45,56 +31,21 @@ export interface StoreParams<T> {
 export function useStore<T, E = any>(
   data: StoreParams<T>,
   swrConfig?: SWRConfiguration
-): readonly [
-  T,
-  StateMutator<T>,
-  SWRResponse<T, E> & {
-    isLoading: boolean;
-    error: E;
-    isPersisting: boolean;
-  }
-] {
+): StoreResult<T, E> {
   const {
     key,
     initial,
     persistor,
     onError,
-    retryOnError = true,
-    rateLimit
+    retryOnError = true
   } = data;
 
-  const cacheKey = useMemo(() => key?.toString() || '', [key]);
-  const { cache } = useSWRConfig();
-  const rateLimitedPersistRef = useRef<{
-    func: (key: StateKey, data: T) => void;
-    cleanup: () => void;
-      } | null>(null);
-  const [isPersisting, setIsPersisting] = useState(false);
+  const { cache, mutate: cacheMutate } = useSWRConfig();
+  const cacheKey = unstable_serialize(key);
+  const entry = getEntry(cache, cacheKey);
+  const [isPersisting, setIsPersisting] = useState(() => entry.writes > 0);
 
-  const createRateLimitedPersist = useCallback(() => {
-    if (!persistor?.onSet || !rateLimit) return null;
-
-    const persistFunction = async(key: StateKey, data: T) => {
-      try {
-        await Promise.resolve(persistor.onSet(key, data));
-      } catch (error) {
-        onError?.(error as Error);
-        if (!retryOnError) {
-          throw error;
-        }
-      }
-    };
-
-    return createRateLimitedFunctionWithCleanup(
-      persistFunction,
-      rateLimit,
-      () => setIsPersisting(true),
-      () => setIsPersisting(false)
-    );
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [persistor?.onSet, rateLimit, onError, retryOnError]);
-
-  const swrFetcher = useCallback(async() => {
+  const swrFetcher = async() => {
     try {
       const currentCacheData = cache.get(cacheKey)?.data;
 
@@ -113,10 +64,9 @@ export function useStore<T, E = any>(
       }
       return cache.get(cacheKey)?.data ?? initial;
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cache, cacheKey, persistor?.onGet, key, initial, onError, retryOnError]);
+  };
 
-  const swrResponse = useSWR(key, swrFetcher, {
+  const swrResponse = useSWR<T, E>(key, swrFetcher, {
     fallbackData: initial,
     revalidateOnFocus: false,
     revalidateOnReconnect: false,
@@ -126,42 +76,30 @@ export function useStore<T, E = any>(
   });
 
   const { data: state, mutate, error, isLoading } = swrResponse;
+  const latest = useRef({ data, state });
+  latest.current = { data, state };
 
   const setState: StateMutator<T> = useCallback(
-    (data: T | StateMutatorCallback<T>, opts?: boolean | MutatorOptions<T>) => {
-      const mutator = (currentData: T | undefined): T => {
-        const resolvedCurrentData = currentData ?? state;
-
-        const newData = typeof data === 'function'
-          ? (data as (currentState: T) => T)(resolvedCurrentData as T)
-          : data;
-
-        if (JSON.stringify(newData) === JSON.stringify(resolvedCurrentData)) {
-          return resolvedCurrentData as T;
-        }
-
-        if (persistor?.onSet) {
-          if (rateLimitedPersistRef.current) {
-            rateLimitedPersistRef.current.func(key, newData);
-          } else {
-            Promise.resolve(persistor.onSet(key, newData)).catch(error => {
-              onError?.(error as Error);
-            });
-          }
-        }
-
-        return newData;
-      };
-
+    (value: T | StateMutatorCallback<T>, opts?: boolean | MutatorOptions<T>) => {
+      const { data: params, state: renderedState } = latest.current;
       const mutateOpts = typeof opts === 'boolean'
         ? { revalidate: opts }
         : opts ? { ...opts } : { revalidate: false };
 
-      mutate(mutator, mutateOpts);
+      mutate(createMutator(entry, params, value, renderedState as T), mutateOpts);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mutate, key, persistor?.onSet, onError]
+    [mutate, entry]
   );
+
+  useEffect(() => {
+    entry.listeners.add(setIsPersisting);
+    setIsPersisting(entry.writes > 0);
+    retainEntry(entry, cache, cacheKey, cacheMutate, latest.current.data);
+    return () => {
+      entry.listeners.delete(setIsPersisting);
+      releaseEntry(entry);
+    };
+  }, [entry, cache, cacheKey, cacheMutate]);
 
   const returnObject = useMemo(() => ({
     ...swrResponse,
@@ -170,30 +108,10 @@ export function useStore<T, E = any>(
     isPersisting
   }), [swrResponse, isLoading, error, isPersisting]);
 
-  useEffect(() => {
-    if (rateLimit && !rateLimitedPersistRef.current) {
-      const rateLimitedPersist = createRateLimitedPersist();
-      if (rateLimitedPersist) {
-        rateLimitedPersistRef.current = {
-          func: rateLimitedPersist.rateLimitedFunc,
-          cleanup: rateLimitedPersist.cleanup
-        };
-      }
-    }
-
-    return () => {
-      if (rateLimitedPersistRef.current) {
-        rateLimitedPersistRef.current.cleanup();
-        rateLimitedPersistRef.current = null;
-      }
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [createRateLimitedPersist]);
-
   return [
     state as T,
     setState,
-    returnObject as SWRResponse<T, E> & { isLoading: boolean; error: E; isPersisting: boolean; }
+    returnObject as StoreResponse<T, E>
   ] as const;
 }
 

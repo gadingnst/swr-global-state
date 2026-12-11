@@ -6,12 +6,15 @@ export default defineConfig({
   plugins: [react()],
   build: {
     lib: {
-      entry: resolve(__dirname, 'src/index.ts'),
+      entry: {
+        index: resolve(__dirname, 'src/index.ts'),
+        persistors: resolve(__dirname, 'src/persistors.ts')
+      },
       name: 'SwrGlobalState',
-      fileName: (format) => {
-        if (format === 'es') return 'swr-global-state.esm.js';
-        if (format === 'cjs') return 'index.js';
-        return `swr-global-state.${format}.js`;
+      fileName: (format, entryName) => {
+        const base = entryName === 'index' ? 'swr-global-state' : entryName;
+        if (format === 'es') return `${base}.esm.js`;
+        return entryName === 'index' ? 'index.js' : `${entryName}.js`;
       },
       formats: ['es', 'cjs']
     },

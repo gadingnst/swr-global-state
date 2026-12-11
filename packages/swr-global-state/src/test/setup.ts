@@ -6,15 +6,6 @@ import { cleanup } from '@testing-library/react';
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
-});
-
-// Mock for localStorage if needed
-Object.defineProperty(window, 'localStorage', {
-  value: {
-    getItem: vi.fn(),
-    setItem: vi.fn(),
-    removeItem: vi.fn(),
-    clear: vi.fn()
-  },
-  writable: true
+  window.localStorage.clear();
+  window.sessionStorage.clear();
 });

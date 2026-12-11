@@ -4,222 +4,228 @@
 [![npm](https://img.shields.io/npm/dt/swr-global-state.svg)](https://npm-stat.com/charts.html?package=swr-global-state)
 [![GitHub issues](https://img.shields.io/github/issues/gadingnst/swr-global-state.svg)](https://github.com/gadingnst/swr-global-state/issues)
 
-Zero-setup & simple global state management for React Components based on [SWR](https://swr.vercel.app) helpers. With this library, you can focus on your awesome React Project and not waste another afternoon on the setup & configuring your global state. 🌄
+Global state for React components, kept in the [SWR](https://swr.vercel.app) cache. A store is a hook that works like `useState`, shared by every component that uses it. No provider, reducer or dispatcher to set up. Optional: persistence (`localStorage`, `sessionStorage`, `chrome.storage`, AsyncStorage or your own), rate-limited writes, and access from outside React.
 
 # Table of Contents
-- [♻️ SWR Global State](#️-swr-global-state)
-- [Table of Contents](#table-of-contents)
-- [Getting Started](#getting-started)
-  - [Install](#install)
-    - [NPM](#npm)
-    - [Yarn](#yarn)
-  - [Usage](#usage)
-    - [Creating a Store](#creating-a-store)
-    - [Using store on your component](#using-store-on-your-component)
-    - [Persisted State](#persisted-state)
-      - [Creating Persisted State](#creating-persisted-state)
-      - [Reusable Persistor (Example in TypeScript)](#reusable-persistor-example-in-typescript)
-      - [Asynchronous Persistor](#asynchronous-persistor)
-    - [Rate Limiting](#rate-limiting)
-      - [Debounce Rate Limiting](#debounce-rate-limiting)
-      - [Throttle Rate Limiting](#throttle-rate-limiting)
-      - [Custom Rate Limiting](#custom-rate-limiting)
-    - [Async State Management](#async-state-management)
-      - [Async Counter with Loading States](#async-counter-with-loading-states)
-      - [Async Profile Management](#async-profile-management)
-    - [Custom hooks](#custom-hooks)
+- [Install](#install)
+- [Quick start](#quick-start)
+- [API](#api)
+  - [createStore](#createstore)
+  - [useStore](#usestore)
+  - [Options](#options)
+  - [The returned tuple](#the-returned-tuple)
+  - [setState](#setstate)
+- [Persisted state](#persisted-state)
+  - [Built-in persistors](#built-in-persistors)
+  - [Writing a persistor](#writing-a-persistor)
+  - [Asynchronous persistor (React Native)](#asynchronous-persistor-react-native)
+  - [Following changes from other tabs and pages](#following-changes-from-other-tabs-and-pages)
+  - [chrome.storage persistor (browser extensions)](#chromestorage-persistor-browser-extensions)
+- [Rate limiting](#rate-limiting)
+- [Errors](#errors)
+- [Equality](#equality)
+- [Outside React](#outside-react)
+- [Custom hooks](#custom-hooks)
 - [Demo](#demo)
-- [AI/LLM Usage](#aillm-usage)
+- [AI/LLM usage](#aillm-usage)
 - [FAQ](#faq)
-  - [Why should I use this?](#why-should-i-use-this)
-  - [If this library can cover `Redux`, how about asynchronous state management like `redux-saga`, `redux-thunk`, or `redux-promise`?](#if-this-library-can-cover-redux-how-about-asynchronous-state-management-like-redux-saga-redux-thunk-or-redux-promise)
-  - [React Native](#react-native)
 - [Publishing](#publishing)
 - [License](#license)
 - [Feedbacks and Issues](#feedbacks-and-issues)
 - [Support](#support)
-  - [Global](#global)
-  - [Indonesia](#indonesia)
 
-# Getting Started
-## Install
-### NPM
+# Install
 ```bash
 npm i swr swr-global-state
 ```
-### Yarn
-```bash
-yarn add swr swr-global-state
-```
+Peer dependencies: `react` 17 or later, `swr` 2 or later.
 
-## Usage
-### Creating a Store
-Create a new file for your global state on your root directory. And then, use `createStore`. Example: `stores/counter.js`
-```js
-// file: stores/counter.js
-
-import { createStore } from "swr-global-state";
-
-const useCounter = createStore({
-  key: "@app/counter", // (Required) state key with unique string
-  initial: 0 // <- (Required) initial state
-});
-
-export default useCounter;
-```
-
-### Using store on your component
-You just import stores that you have created into your any components, then use it like you use `useState` as usual.
-```jsx
-// file: components/SetCountComponent.js
-
-import useCounter from "stores/counter";
-
-function SetCountComponent() {
-  const [, setCount] = useCounter(); // <- `[, ]` skipping first index of the array.
-  return (
-    <div>
-      <button onClick={() => setCount(prev => prev - 1)}>
-        (-) Decrease Count
-      </button>
-      &nbsp;
-      <button onClick={() => setCount(prev => prev + 1)}>
-        (+) Increase Count
-      </button>
-    </div>
-  );
-}
-
-export default SetCountComponent;
-```
-
-```jsx
-// file: components/GetCountComponent.js
-
-import useCounter from "stores/counter";
-
-function GetCountComponent() {
-  const [count] = useCounter();
-  return (
-    <div>
-      <p>Current Count: {count}</p>
-    </div>
-  );
-}
-
-export default GetCountComponent;
-```
-
-### Persisted State
-#### Creating Persisted State
-Optionally, you can define `persistor` object to create custom persistor to hold your state even user has closing app/browser, and re-opened it.
-In this example, we use `localStorage` to hold our state.
-```js
-// file: stores/counter.js
-
-import { createStore } from "swr-global-state";
-
-const useCounter = createStore({
-  key: "@app/counter",
-  initial: 0,
-  persistor: { // <- Optional, use this if you want hold the state
-    onSet: (key, data) => {
-      window.localStorage.setItem(String(key), data);
-    },
-    onGet: (key) => {
-      const cachedData = window.localStorage.getItem(String(key));
-      return Number(cachedData);
-    }
-  }
-});
-
-export default useCounter;
-```
-
-#### Reusable Persistor (Example in TypeScript)
-We can create reusable `persistor` to re-use in every stores that we have created. Example:
-```ts
-// file: persistors/local-storage.ts
-
-import type { StatePersistor, StateKey } from "swr-global-state";
-
-const withLocalStoragePersistor = <T = any>(): StatePersistor<T> => ({
-  onSet(key: StateKey, data: T) {
-    const stringifyData = JSON.stringify(data);
-    window.localStorage.setItem(String(key), stringifyData);
-  },
-  onGet(key: StateKey) {
-    const cachedData = window.localStorage.getItem(String(key)) ?? "null";
-    try {
-      return JSON.parse(cachedData);
-    } catch {
-      return cachedData;
-    }
-  }
-});
-
-export default withLocalStoragePersistor;
-```
-
-Now, we can use that `withLocalStoragePersistor` in that like this:
+# Quick start
+Create a store once, in its own file:
 ```ts
 // file: stores/counter.ts
-
-import { createStore } from "swr-global-state";
-import withLocalStoragePersistor from "persistors/local-storage";
+import { createStore } from 'swr-global-state';
 
 const useCounter = createStore<number>({
-  key: "@app/counter",
-  initial: 0,
-  persistor: withLocalStoragePersistor()
+  key: '@app/counter', // unique key of this store in the SWR cache
+  initial: 0
 });
 
 export default useCounter;
 ```
 
+Use it in any component, like `useState`. Every component that calls `useCounter()` sees the same value:
+```tsx
+// file: components/Counter.tsx
+import useCounter from '../stores/counter';
+
+export function CounterButtons() {
+  const [, setCount] = useCounter();
+  return (
+    <div>
+      <button onClick={() => setCount(prev => prev - 1)}>-1</button>
+      <button onClick={() => setCount(prev => prev + 1)}>+1</button>
+    </div>
+  );
+}
+
+export function CounterValue() {
+  const [count] = useCounter();
+  return <p>Current count: {count}</p>;
+}
+```
+
+# API
+## createStore
+```ts
+createStore<T, E = any>(params: StoreParams<T>, swrConfig?: SWRConfiguration): StoreHook<T, E>
+```
+Returns a hook. Calling it (`useCounter()`) returns `[state, setState, response]`. The hook takes an optional argument that replaces `initial` for that call: `useCounter(10)`.
+
+The hook also has `key`, `getState()` and `setState()` for code outside React: see [Outside React](#outside-react).
+
+## useStore
+```ts
+useStore<T, E = any>(params: StoreParams<T>, swrConfig?: SWRConfiguration)
+```
+The hook behind `createStore`, for when you want to pass the options yourself. `createStore` is the shorter way: it keeps the options in one place.
+
+`swrConfig` is passed to `useSWR`. This library sets `revalidateOnFocus`, `revalidateOnReconnect`, `refreshWhenHidden` and `refreshWhenOffline` to `false`; anything you pass overrides them. See [SWR options](https://swr.vercel.app/docs/api#options).
+
+## Options
+| Option | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `key` | `string`, array, or any [SWR key](https://swr.vercel.app/docs/arguments) | required | Identifies the store in the SWR cache. Array and object keys are serialized with SWR's `unstable_serialize`. |
+| `initial` | `T` | required | The state before anything is set or loaded. |
+| `persistor` | `StatePersistor<T>` | none | Loads and saves the state. See [Persisted state](#persisted-state). |
+| `onError` | `(error: Error) => void` | none | Receives errors thrown by `persistor.onGet` and `persistor.onSet`. See [Errors](#errors). |
+| `retryOnError` | `boolean` | `true` | What happens when `onGet` fails: `true` lets SWR retry and sets `error`; `false` keeps the cached value or `initial`. |
+| `rateLimit` | `{ type: 'debounce' \| 'throttle', delay: number, customFunction? }` | none | Limits how often `onSet` runs. See [Rate limiting](#rate-limiting). |
+| `isEqual` | `(a: T, b: T) => boolean` | `Object.is`, then JSON | A new value equal to the current one does not update the state and is not persisted. See [Equality](#equality). |
+
+## The returned tuple
+```ts
+const [state, setState, response] = useCounter();
+```
+- `state`: the current value.
+- `setState`: updates it, see below.
+- `response`: SWR's [response](https://swr.vercel.app/docs/api#return-values) for the key (`mutate`, `isValidating`, ...) plus:
+  - `isLoading`: `true` while the first value is loading (this is where `onGet` runs).
+  - `error`: the error of the last failed `onGet` (with `retryOnError: true`).
+  - `isPersisting`: `true` while an asynchronous `onSet` is running, in every component that uses the store. It is not `true` during a debounce wait.
+
+`response.mutate` is SWR's own: it changes the cached value without calling `onSet`.
+
+## setState
+`setState` takes a value or an updater function. An async updater works too: the resolved value is stored and persisted. The second argument is `true` to revalidate after the update (default `false`), or SWR's [mutator options](https://swr.vercel.app/docs/mutation#parameters) object.
+```tsx
+// file: components/CounterControls.tsx
+import useCounter from '../stores/counter';
+
+async function fetchStep() {
+  const response = await fetch('/api/step');
+  return (await response.json()) as number;
+}
+
+export function CounterControls() {
+  const [, setCount] = useCounter();
+  return (
+    <div>
+      <button onClick={() => setCount(42)}>Set to 42</button>
+      <button onClick={() => setCount(prev => prev + 1)}>+1</button>
+      <button onClick={() => setCount(async prev => prev + await fetchStep())}>+ step from the server</button>
+      <button onClick={() => setCount(0, true)}>Reset and revalidate</button>
+    </div>
+  );
+}
+```
+
+# Persisted state
+A persistor is an object with two functions, and a third optional one:
+```ts
+type StatePersistor<T> = {
+  onGet: (key: StateKey) => T | Promise<T>;
+  onSet: (key: StateKey, data: T) => void | Promise<void>;
+  subscribe?: (key: StateKey, onChange: (data: T | null | undefined) => void) => () => void;
+};
+```
+- `onGet` runs when a component reads a store that has no value in the SWR cache yet, normally once. Return `null` or `undefined` when nothing is stored: the store then uses `initial`.
+- `onSet` runs after every change to the state (changes equal to the current value are skipped).
+- `subscribe` is optional, see [Following changes from other tabs and pages](#following-changes-from-other-tabs-and-pages).
+
+## Built-in persistors
+`swr-global-state/persistors` has persistors for `localStorage` and `sessionStorage`:
 ```ts
 // file: stores/theme.ts
+import { createStore } from 'swr-global-state';
+import { createLocalStoragePersistor } from 'swr-global-state/persistors';
 
-import { createStore } from "swr-global-state";
-import withLocalStoragePersistor from "persistors/local-storage";
-
-const useTheme = createStore<string>({
-  key: "@app/theme",
-  initial: "light",
-  persistor: withLocalStoragePersistor()
+const useTheme = createStore<'light' | 'dark'>({
+  key: '@app/theme',
+  initial: 'light',
+  persistor: createLocalStoragePersistor()
 });
 
 export default useTheme;
 ```
+- The value is stored under the store key (array keys are serialized with `unstable_serialize`).
+- Values are written with `JSON.stringify` and read with `JSON.parse`. Pass `serialize` and `deserialize` for other formats:
+  ```ts
+  // file: stores/last-visit.ts
+  import { createStore } from 'swr-global-state';
+  import { createLocalStoragePersistor } from 'swr-global-state/persistors';
 
-#### Asynchronous Persistor
-Just use ***async function or promise*** as usual in `onSet` and `onGet`.
-```js
-// file: stores/counter.js
+  const useLastVisit = createStore<Date>({
+    key: '@app/last-visit',
+    initial: new Date(0),
+    persistor: createLocalStoragePersistor<Date>({
+      serialize: date => date.toISOString(),
+      deserialize: raw => new Date(raw)
+    })
+  });
 
+  export default useLastVisit;
+  ```
+- A stored value that `deserialize` cannot read makes `onGet` throw: it goes to `onError`, see [Errors](#errors).
+- `createLocalStoragePersistor` follows changes made in other tabs through the browser's `storage` event. `createSessionStoragePersistor` works the same way with `sessionStorage`, whose `storage` event only reaches other documents of the same tab (iframes).
+- Both throw `localStorage is not available in this context` (or `sessionStorage`) where the storage does not exist, such as a service worker.
+
+## Writing a persistor
+Any storage works. A reusable one, in TypeScript:
+```ts
+// file: persistors/prefixed-storage.ts
+import type { StatePersistor } from 'swr-global-state';
+
+export function prefixedStoragePersistor<T>(prefix: string): StatePersistor<T> {
+  return {
+    onGet(key) {
+      const raw = window.localStorage.getItem(prefix + String(key));
+      return raw === null ? (undefined as T) : (JSON.parse(raw) as T);
+    },
+    onSet(key, data) {
+      window.localStorage.setItem(prefix + String(key), JSON.stringify(data));
+    }
+  };
+}
+```
+
+## Asynchronous persistor (React Native)
+`onGet` and `onSet` can return promises. With [Async Storage](https://react-native-async-storage.github.io/async-storage/):
+```ts
+// file: stores/counter-native.ts
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createStore } from "swr-global-state";
+import { createStore } from 'swr-global-state';
 
-const useCounter = createStore({
-  key: "@app/counter",
+const useCounter = createStore<number>({
+  key: '@app/counter',
   initial: 0,
   persistor: {
-    async onSet(key, data) {
-      try {
-        await AsyncStorage.setItem(String(key), data);
-      } catch (err) {
-        // handle saving error, default throw an error
-        throw new Error(err);
-      }
-    },
     async onGet(key) {
-      try {
-        const value = await AsyncStorage.getItem(String(key));
-        return Number(value);
-      } catch (err) {
-        // handle error reading value
-        throw new Error(err);
-      }
+      const value = await AsyncStorage.getItem(String(key));
+      return value === null ? 0 : Number(value);
+    },
+    async onSet(key, data) {
+      await AsyncStorage.setItem(String(key), String(data));
     }
   }
 });
@@ -227,519 +233,242 @@ const useCounter = createStore({
 export default useCounter;
 ```
 
-### Rate Limiting
-Rate limiting helps optimize performance by controlling how frequently state updates are persisted. This is especially useful for rapid user interactions or frequent state changes.
+## Following changes from other tabs and pages
+`subscribe(key, onChange)` listens for changes made in another JavaScript context: another tab, another window, another page of a browser extension. It returns a function that stops listening.
+- It is called once per store key, when the first component using the store mounts, and the returned function is called when the last one unmounts.
+- A value passed to `onChange` updates the state of every component without calling `onSet` again. `null` or `undefined` means the value was removed: the store goes back to `initial`.
+- A change that arrives while this context has a write pending (rate limit) or running is ignored: that write is newer and will overwrite it.
 
-#### Debounce Rate Limiting
-Debounce delays the execution until after a specified time has passed since the last call. Perfect for scenarios like search inputs or rapid counter increments.
+The built-in persistors implement it. For your own storage, see the next example.
 
+## chrome.storage persistor (browser extensions)
+In a browser extension the popup, the options page, the side panel and the background service worker are separate JavaScript contexts, each with its own SWR cache. A persistor on `chrome.storage` with `subscribe` keeps the pages in sync. This library ships no extension code; copy this one:
 ```ts
-// file: stores/async-counter.ts
+// file: persistors/chrome-storage.ts
+import { unstable_serialize } from 'swr';
+import type { StatePersistor } from 'swr-global-state';
 
-import { createStore } from 'swr-global-state';
-import asyncStoragePersistor from '../persistors/async-storage';
+type AreaName = 'local' | 'session' | 'sync';
 
-/**
- * Counter store with async storage persistence and debounce rate limiting
- * Demonstrates async operations with loading states and optimized persistence
- */
-const useAsyncCounter = createStore<number>({
-  key: '@app/async-counter',
-  initial: 0,
-  persistor: asyncStoragePersistor,
-  rateLimit: {
-    type: 'debounce',
-    delay: 2000 // Wait 2 seconds after last change before persisting
-  }
-});
-
-export default useAsyncCounter;
-```
-
-#### Throttle Rate Limiting
-Throttle ensures that the function is called at most once per specified interval. Ideal for preventing excessive API calls during rapid typing.
-
-```ts
-// file: stores/search-history.ts
-
-import { createStore } from 'swr-global-state';
-import localStoragePersistor from '../persistors/local-storage';
-
-interface SearchHistory {
-  queries: string[];
-  lastSearch: string;
-  searchCount: number;
-}
-
-const defaultSearchHistory: SearchHistory = {
-  queries: [],
-  lastSearch: '',
-  searchCount: 0
-};
-
-/**
- * Search history store with throttle rate limiting
- * Prevents excessive API calls during rapid typing
- */
-const useSearchHistory = createStore<SearchHistory>({
-  key: '@app/search-history',
-  initial: defaultSearchHistory,
-  persistor: localStoragePersistor,
-  rateLimit: {
-    type: 'throttle',
-    delay: 1000 // Allow persistence at most once per second
-  }
-});
-
-export default useSearchHistory;
-```
-
-#### Custom Rate Limiting
-For advanced use cases, you can implement custom rate limiting logic that combines multiple strategies.
-
-```ts
-// file: stores/count-persisted.ts
-
-import { createStore } from 'swr-global-state';
-import localStoragePersistor from '../persistors/local-storage';
-
-/**
- * Custom rate limiting function that combines debounce and throttle
- * Provides immediate feedback but limits actual persistence calls
- */
-const customCounterRateLimit = <T>(func: (key: any, data: T) => Promise<void>, delay: number) => {
-  let lastCall = 0;
-  let timeoutId: NodeJS.Timeout;
-
-  return (key: any, data: T) => {
-    const now = Date.now();
-
-    // Throttle: if too fast, skip
-    if (now - lastCall < delay / 3) {
-      return;
-    }
-
-    // Debounce: delay execution for batch updates
-    clearTimeout(timeoutId);
-    timeoutId = setTimeout(() => {
-      lastCall = Date.now();
-      func(key, data);
-    }, delay);
-  };
-};
-
-const usePersistedCounter = createStore<number>({
-  key: '@app/persisted-counter',
-  initial: 0,
-  persistor: {
-    onSet: customCounterRateLimit(localStoragePersistor.onSet, 1500),
-    onGet: localStoragePersistor.onGet
-  }
-});
-
-export default usePersistedCounter;
-```
-
-### Async State Management
-#### Async Counter with Loading States
-Demonstrates how to handle async operations with loading states and error handling.
-
-```tsx
-// file: components/AsyncCounter.tsx
-
-import { useState } from 'react';
-import useAsyncCounter from '../stores/async-counter';
-
-export default function AsyncCounter() {
-  const [counter, setCounter, { isLoading, error, isPersisting }] = useAsyncCounter();
-  const [isUpdating, setIsUpdating] = useState(false);
-
-  const handleIncrement = async() => {
-    setIsUpdating(true);
-    await setCounter(prev => prev + 1);
-    setIsUpdating(false);
-  };
-
-  const handleDecrement = async() => {
-    setIsUpdating(true);
-    await setCounter(prev => prev - 1);
-    setIsUpdating(false);
-  };
-
-  const handleReset = async() => {
-    setIsUpdating(true);
-    await setCounter(50);
-    setIsUpdating(false);
-  };
-
-  if (isLoading) {
-    return <div>Loading counter...</div>;
-  }
-
-  if (error) {
-    return <div>Error loading counter: {error.message}</div>;
-  }
-
-  return (
-    <div style={{ padding: '20px', border: '1px solid #ccc', borderRadius: '8px' }}>
-      <h3>Async Counter with Debounce (2s)</h3>
-      <div style={{ fontSize: '24px', margin: '10px 0' }}>
-        Count: {counter}
-      </div>
-
-      <div style={{ display: 'flex', gap: '10px', marginBottom: '10px' }}>
-        <button
-          onClick={handleDecrement}
-          disabled={isUpdating || isPersisting}
-        >
-          {isUpdating ? 'Updating...' : 'Decrement'}
-        </button>
-        <button
-          onClick={handleIncrement}
-          disabled={isUpdating || isPersisting}
-        >
-          {isUpdating ? 'Updating...' : 'Increment'}
-        </button>
-        <button
-          onClick={handleReset}
-          disabled={isUpdating || isPersisting}
-        >
-          {isUpdating ? 'Updating...' : 'Reset to 50'}
-        </button>
-      </div>
-
-      {isPersisting && (
-        <div style={{ color: 'orange', fontSize: '12px' }}>
-          💾 Saving to storage...
-        </div>
-      )}
-
-      <div style={{ fontSize: '12px', color: '#666', marginTop: '10px' }}>
-        💡 Changes are debounced and saved 2 seconds after the last update
-      </div>
-    </div>
-  );
-}
-```
-
-#### Async Profile Management
-Shows complex state management with nested objects and multiple async operations.
-
-```tsx
-// file: components/AsyncProfile.tsx
-
-import { useState, useEffect } from 'react';
-import useAsyncProfile from '../stores/async-profile';
-
-function AsyncProfile() {
-  const [profile, setProfile, { isLoading, error }] = useAsyncProfile();
-  const [isUpdating, setIsUpdating] = useState(false);
-  const [formData, setFormData] = useState({
-    name: profile.name,
-    email: profile.email
-  });
-
-  // Sync formData with profile when profile changes
-  useEffect(() => {
-    setFormData({
-      name: profile.name,
-      email: profile.email
-    });
-  }, [profile.name, profile.email]);
-
-  const handleUpdateProfile = async() => {
-    setIsUpdating(true);
-    try {
-      await setProfile(prev => ({
-        ...prev,
-        name: formData.name,
-        email: formData.email,
-        lastUpdated: new Date().toISOString()
-      }));
-    } catch (err) {
-      console.error('Failed to update profile:', err);
-    } finally {
-      setIsUpdating(false);
-    }
-  };
-
-  const handleToggleTheme = async() => {
-    setIsUpdating(true);
-    try {
-      await setProfile(prev => ({
-        ...prev,
-        preferences: {
-          ...prev.preferences,
-          theme: prev.preferences.theme === 'light' ? 'dark' : 'light'
-        },
-        lastUpdated: new Date().toISOString()
-      }));
-    } catch (err) {
-      console.error('Failed to toggle theme:', err);
-    } finally {
-      setIsUpdating(false);
-    }
-  };
-
-  if (isLoading) {
-    return <div>Loading profile...</div>;
-  }
-
-  if (error) {
-    return <div>Error loading profile: {error.message}</div>;
-  }
-
-  return (
-    <div style={{ padding: '20px', border: '1px solid #ccc', borderRadius: '8px' }}>
-      <h3>Async Profile Management</h3>
-
-      <div style={{ marginBottom: '15px' }}>
-        <label>
-          Name:
-          <input
-            type="text"
-            value={formData.name}
-            onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
-            style={{ marginLeft: '10px', padding: '5px' }}
-          />
-        </label>
-      </div>
-
-      <div style={{ marginBottom: '15px' }}>
-        <label>
-          Email:
-          <input
-            type="email"
-            value={formData.email}
-            onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
-            style={{ marginLeft: '10px', padding: '5px' }}
-          />
-        </label>
-      </div>
-
-      <div style={{ display: 'flex', gap: '10px', marginBottom: '15px' }}>
-        <button
-          onClick={handleUpdateProfile}
-          disabled={isUpdating}
-        >
-          {isUpdating ? 'Updating...' : 'Update Profile'}
-        </button>
-        <button
-          onClick={handleToggleTheme}
-          disabled={isUpdating}
-        >
-          {isUpdating ? 'Updating...' : `Switch to ${profile.preferences.theme === 'light' ? 'Dark' : 'Light'}`}
-        </button>
-      </div>
-
-      <div style={{ fontSize: '12px', color: '#666' }}>
-        <div>Current Theme: {profile.preferences.theme}</div>
-        <div>Last Updated: {new Date(profile.lastUpdated).toLocaleString()}</div>
-      </div>
-    </div>
-  );
-}
-
-export default AsyncProfile;
-```
-
-### Custom hooks
-Can't find your cases in this documentation examples? You can create custom hooks by yourself.
-Here is complex example you can refer the pattern to create another custom hooks cases.
-```js
-// file: stores/account.js
-...
-import useStore from "swr-global-state";
-
-const KEY = "@app/account";
-
-function useAccount() {
-  const [loading, setLoading] = useStore({
-    key: `${KEY}-loading`,
-    initial: true
-  });
-  const [account, setAccount, swrDefaultResponse] = useStore(
-    {
-      key: KEY,
-      initial: null,
-      persistor: {
-        onSet: (key, accountData) => {
-          window.localStorage.setItem(String(key), JSON.stringify(accountData));
-        },
-        onGet: async(key) => {
-          if (window.navigator.onLine) {
-            const remoteAccount = await fetch('/api/account');
-            return remoteAccount.json();
-          }
-          const cachedAccount = window.localStorage.getItem(String(key));
-          setLoading(false);
-          return JSON.parse(cachedAccount);
-        }
-      }
-    },
-    {
-      /**
-       * set another SWR config here
-       * @see https://swr.vercel.app/docs/options#options
-       * @default on `swr-global-state`:
-       * revalidateOnFocus: false
-       * revalidateOnReconnect: false
-       * refreshWhenHidden: false
-       * refreshWhenOffline: false
-       */
-      revalidateOnFocus: true,
-      revalidateOnReconnect: true
-    }
-  );
-
-  /**
-   * Destructuring response from SWR Default response
-   * @see https://swr.vercel.app/docs/options#return-values
-   */
-  const { mutate, error } = swrDefaultResponse;
-
-  const destroyAccount = async () => {
-    setLoading(true);
-    await fetch('/api/account/logout');
-    window.localStorage.removeItem(KEY);
-    // use default `mutate` from SWR to avoid `onSet` callback in `persistor`
-    mutate(null);
-    setLoading(false);
-  };
-
-  const updateAccount = async (newAccountData) => {
-    setLoading(true);
-    await fetch('/api/account', {
-      method: 'POST',
-      body: JSON.stringify(newAccountData)
-      ...
-    })
-    setAccount(newAccountData);
-    setLoading(false);
-  };
-
-  // your very custom mutator/dispatcher
-
+export function createChromeStoragePersistor<T>(areaName: AreaName = 'local'): StatePersistor<T> {
+  const area = chrome.storage[areaName];
   return {
-    loading,
-    error,
-    account,
-    updateAccount,
-    destroyAccount
+    async onGet(key) {
+      const name = unstable_serialize(key);
+      const items = await area.get(name);
+      return items[name] as T;
+    },
+    async onSet(key, data) {
+      await area.set({ [unstable_serialize(key)]: data });
+    },
+    subscribe(key, onChange) {
+      const name = unstable_serialize(key);
+      const listener = (changes: Record<string, chrome.storage.StorageChange>, changedArea: string) => {
+        if (changedArea === areaName && name in changes) {
+          onChange(changes[name].newValue as T | undefined);
+        }
+      };
+      chrome.storage.onChanged.addListener(listener);
+      return () => chrome.storage.onChanged.removeListener(listener);
+    }
+  };
+}
+```
+- `chrome.storage` stores JSON-serializable values: no `Map`, `Set`, `Date` or class instances.
+- The page that writes also receives its own change in `onChanged`. It equals the current state, so it is skipped.
+- With [WXT](https://wxt.dev), `browser` from `wxt/browser` has the same `storage` API as `chrome`.
+- In the background service worker there are no components, so nothing subscribes there. See [Outside React](#outside-react).
+
+# Rate limiting
+`rateLimit` limits how often `onSet` runs. The state itself updates at once; only the write is delayed.
+```ts
+// file: stores/search.ts
+import { createStore } from 'swr-global-state';
+import { createLocalStoragePersistor } from 'swr-global-state/persistors';
+
+export const useSearchDraft = createStore<string>({
+  key: '@app/search-draft',
+  initial: '',
+  persistor: createLocalStoragePersistor(),
+  rateLimit: { type: 'debounce', delay: 500 } // write 500 ms after the last change
+});
+
+export const useScrollPosition = createStore<number>({
+  key: '@app/scroll-position',
+  initial: 0,
+  persistor: createLocalStoragePersistor(),
+  rateLimit: { type: 'throttle', delay: 1000 } // at most one write per second, the last value at the end
+});
+```
+- `debounce` writes the last value `delay` ms after the last change.
+- `throttle` writes at most once per `delay` ms; the last value of a window is written when it ends.
+- There is one limiter per store key and SWR cache, shared by every component using the store and by `setState` outside React. It is created at the first write; a different `rateLimit` passed later for the same key is not read.
+- A write still waiting when the last component using the store unmounts is written right away. A page that is closed (a tab, an extension popup) does not unmount its components, so a waiting write is lost there: keep `delay` short in such pages.
+
+`customFunction` replaces the built-in debounce and throttle. It receives the write function and `delay`, and returns the function called on every change. The write function never rejects: its errors go to `onError`. A write held by `customFunction` is not written early on unmount.
+```ts
+// file: stores/notes.ts
+import type { StateKey } from 'swr-global-state';
+import { createStore } from 'swr-global-state';
+import { createLocalStoragePersistor } from 'swr-global-state/persistors';
+
+// A debounce that still writes at least every `maxWait` ms while changes keep coming.
+function debounceWithMaxWait<T>(maxWait: number) {
+  return (write: (key: StateKey, data: T) => Promise<void>, delay: number) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let burstStart: number | undefined;
+    return (key: StateKey, data: T) => {
+      const flush = () => {
+        timer = undefined;
+        burstStart = undefined;
+        write(key, data);
+      };
+      burstStart ??= Date.now();
+      clearTimeout(timer);
+      if (Date.now() - burstStart >= maxWait) {
+        flush();
+      } else {
+        timer = setTimeout(flush, delay);
+      }
+    };
   };
 }
 
-export default useAccount;
+const useNotes = createStore<string>({
+  key: '@app/notes',
+  initial: '',
+  persistor: createLocalStoragePersistor(),
+  rateLimit: { type: 'debounce', delay: 1000, customFunction: debounceWithMaxWait<string>(5000) }
+});
+
+export default useNotes;
 ```
-Then, use that custom hooks in your component as usual.
-```jsx
-// file: App.js
-...
-import useAccount from "stores/account";
 
-function App() {
-  const {
-    account,
-    updateAccount,
-    destroyAccount,
-    loading,
-    error
-  } = useAccount();
+# Errors
+- An error from `onGet` goes to `onError`. With `retryOnError: true` (the default) it is also thrown to SWR, which sets `error` in the response and retries with [its error retry](https://swr.vercel.app/docs/error-handling#error-retry). With `retryOnError: false` the store keeps the cached value, or `initial`.
+- An error from `onSet`, thrown or rejected, goes to `onError` only, whatever `retryOnError` is. The state keeps the new value.
+- Without `onError`, `onSet` errors are dropped.
+```ts
+// file: stores/profile.ts
+import { createStore } from 'swr-global-state';
+import { createLocalStoragePersistor } from 'swr-global-state/persistors';
 
-  const onLogout = async () => {
-    await destroyAccount()
-    // your very logic
+type Profile = { name: string; email: string; };
+
+const useProfile = createStore<Profile>({
+  key: '@app/profile',
+  initial: { name: '', email: '' },
+  persistor: createLocalStoragePersistor(),
+  onError: error => console.error('profile storage failed', error),
+  retryOnError: false
+});
+
+export default useProfile;
+```
+
+# Equality
+Before an update, the new value is compared with the current one. If they are equal, the state does not change and `onSet` does not run. The default comparison is `Object.is`, then `JSON.stringify` of both values, with `Map` and `Set` compared by their entries. A value JSON cannot encode (a `BigInt`, a circular object) is equal only to itself.
+
+Pass `isEqual` to decide yourself, for example for large objects or class instances:
+```ts
+// file: stores/document.ts
+import { createStore } from 'swr-global-state';
+
+type Doc = { id: string; revision: number; body: string; };
+
+const useDocument = createStore<Doc>({
+  key: '@app/document',
+  initial: { id: '', revision: 0, body: '' },
+  isEqual: (a, b) => a.id === b.id && a.revision === b.revision
+});
+
+export default useDocument;
+```
+
+# Outside React
+The hook returned by `createStore` also has:
+- `key`: the store key.
+- `getState()`: the current state, or `initial` when nothing is set yet.
+- `setState(valueOrUpdater)`: updates the state like the hook's setter: same equality check, rate limiter, persistor and `onError`. Mounted components re-render. It returns a promise of the new state.
+
+```ts
+// file: services/session.ts
+import useCounter from '../stores/counter';
+
+export async function resetCounterAfterLogout() {
+  if (useCounter.getState() !== 0) {
+    await useCounter.setState(0);
   }
-
-  if (loading) {
-    return <div>Loading...</div>;
-  }
-
-  if (error) {
-    return <div>An Error occured</div>;
-  }
-
-  return (
-    <div>
-      <p>Account Detail: {JSON.stringify(account)}</p>
-      <button onClick={onLogout}>Logout</button>
-      {/* your very component to update account */}
-    </div>
-  );
 }
+```
+Things to know:
+- They use SWR's default cache. Components under an `<SWRConfig value={{ provider }}>` with their own cache do not see these updates, and `getState()` does not see theirs.
+- They do not call `onGet` and do not subscribe. In a context with no mounted component (an extension background service worker) the cache starts empty: `getState()` returns `initial` and an updater gets `initial` as `prev`, until this context sets a value. Read storage directly there when you need the stored value.
 
-export default App;
+# Custom hooks
+A store can be wrapped in a hook of your own, to keep related logic in one place:
+```ts
+// file: stores/account.ts
+import { createStore } from 'swr-global-state';
+import { createLocalStoragePersistor } from 'swr-global-state/persistors';
+
+type Account = { id: string; name: string; };
+
+const useAccountStore = createStore<Account | null>({
+  key: '@app/account',
+  initial: null,
+  persistor: createLocalStoragePersistor()
+});
+
+export function useAccount() {
+  const [account, setAccount, { isLoading }] = useAccountStore();
+
+  const login = async(name: string) => {
+    const response = await fetch('/api/login', { method: 'POST', body: JSON.stringify({ name }) });
+    setAccount(await response.json() as Account);
+  };
+
+  const logout = () => setAccount(null);
+
+  return { account, isLoading, login, logout };
+}
 ```
 
 # Demo
-You can see live demo [here](https://swr-global-state-demo.gading.dev/)
+The demo is a Next.js app in [`apps/swr-global-state-demo`](https://github.com/gadingnst/swr-global-state/tree/main/apps/swr-global-state-demo): a basic counter, a persisted counter, async storage with loading states, throttled search history and a custom rate limiter. Run it locally:
+```bash
+git clone https://github.com/gadingnst/swr-global-state.git
+cd swr-global-state
+npm install
+npm run build
+npm run dev
+```
+Then open http://localhost:3000.
 
-**Featured Demos:**
-- **Basic Counter**: Simple state management without persistence
-- **Persisted Counter**: State that survives page refreshes using localStorage
-- **Async Counter**: Demonstrates async operations with loading states and debounce rate limiting
-- **Async Profile**: Complex nested state management with multiple async operations
-- **Rate Limit Demo**: Search functionality with throttle rate limiting to prevent excessive calls
-- **Custom Rate Limiting**: Advanced rate limiting combining debounce and throttle strategies
-
-# AI/LLM Usage
-
-For AI assistants and Large Language Models (LLMs) working with this library, we provide comprehensive usage rules and patterns to help understand and implement `swr-global-state` effectively.
-
-## AI Usage Rules
-
-A detailed guide for AI assistants is available that covers:
-- Core concepts and API reference
-- Usage patterns and best practices
-- Persistence strategies (localStorage, AsyncStorage)
-- Rate limiting techniques (debounce, throttle, custom)
-- Error handling and async state management
-- Common implementation patterns
-
-**📖 View the complete AI usage rules:** [llm-rules.md](https://raw.githubusercontent.com/gadingnst/swr-global-state/refs/heads/main/llm-rules.md)
-
-This guide is specifically designed to help AI assistants:
-- Understand the library's architecture and patterns
-- Generate appropriate code examples
-- Implement best practices for different use cases
-- Handle edge cases and error scenarios
-- Optimize performance with rate limiting
+# AI/LLM usage
+[llm-rules.md](https://raw.githubusercontent.com/gadingnst/swr-global-state/refs/heads/main/llm-rules.md) is a short reference of the API and its rules, written for AI assistants that generate code with this library.
 
 # FAQ
-## Why should I use this?
-- If you want to manage your global state like `useState` as usual.
-- If you want to manage your global state without involving in setting up Provider Component, Dispatcher, Reducer, etc.
-- If you want to see `Redux` or `Context API` alternative.
-- If you're already use `SWR`, but you have no idea how to manage synchronous global state with `SWR` on client-side.
-- If you're still use `Redux` or `Context API`, but you are overwhelmed with their flow.
-- If you need built-in rate limiting for performance optimization.
-- If you want async state management with loading states out of the box.
+## Why use this?
+- You want global state that you use like `useState`, without a provider, reducer or dispatcher.
+- You already use SWR and want client-side state in the same cache.
+- You need persistence, rate-limited writes or state shared between browser contexts with little code.
 
-## If this library can cover `Redux`, how about asynchronous state management like `redux-saga`, `redux-thunk`, or `redux-promise`?
-[SWR](https://swr.vercel.app) can cover this. [see](https://github.com/vercel/swr/discussions/587).
-
-At this point, `swr-global-state` is based and depends on [SWR](https://www.npmjs.com/package/swr). After version `>2` or later, `swr-global-state` now can handle *async state* too. Just wraps your *very async state logic* into a function like in [Custom Hooks](#custom-hooks) or [Asynchronous Persistor](#asynchronous-persistor).
-
-Additionally, `swr-global-state` provides built-in rate limiting strategies (debounce, throttle, custom) that help optimize performance for frequent state updates, which is especially useful for async operations.
-
-So, you basically don't need to use `Redux` or `Context API` anymore. Alternatively, you can choose [TanStack Query](https://tanstack.com/query) or default [SWR](https://swr.vercel.app) itself.
+## What about async logic, like `redux-thunk` or `redux-saga`?
+Use async functions: an async updater (`setState(async prev => ...)`), an async persistor, or a custom hook that awaits and then calls `setState`. For server data, SWR itself or [TanStack Query](https://tanstack.com/query) fit better.
 
 ## React Native
-Since [SWR itself supports React Native](https://swr.vercel.app/docs/advanced/react-native), of course `swr-global-state` supports it too. [This example](#asynchronous-persistor) is using `Async Storage` in React Native.
-
-***Things to note***, you must install `swr-global-state` version `>2` or later, because it has customizable `persistor`. So, you can customize the `persistor` with `React Native Async Storage`.
-
-Under version `<2`, `swr-global-state` still use `localStorage` and we can't customize it. So, it doesn't support React Native.
+SWR [supports React Native](https://swr.vercel.app/docs/advanced/react-native), and so does this library. Use an asynchronous persistor, like the [Async Storage example](#asynchronous-persistor-react-native). Versions before 2 used `localStorage` only and do not work in React Native.
 
 # Publishing
-- Before pushing your changes to Github, make sure that `version` in `package.json` is changed to newest version. Then run `npm install` for synchronize it to `package-lock.json`
-- After your changes have been merged on branch `main`, you can publish the packages by creating new Relase here: https://github.com/gadingnst/swr-global-state/releases/new
-- Create new `tag`, make sure the `tag` name is same as the `version` in `package.json`.
-- You can write Release title and notes here. Or you can use auto-generated release title and notes.
-- Click `Publish Release` button, then wait the package to be published.
+- Before pushing your changes to GitHub, set `version` in the root `package.json` to the new version, then run `npm install` to update `package-lock.json`.
+- After the changes are merged into `main`, publish by creating a new release: https://github.com/gadingnst/swr-global-state/releases/new
+- Create a new tag with the same name as the `version` in `package.json`.
+- Write the release title and notes, or use the generated ones.
+- Click `Publish release` and wait for the publish workflow.
 
 # License
-`swr-global-state` is freely distributable under the terms of the [MIT license](https://github.com/gadingnst/swr-global-state/blob/master/LICENSE).
+`swr-global-state` is freely distributable under the terms of the [MIT license](https://github.com/gadingnst/swr-global-state/blob/main/LICENSE).
 
 # Feedbacks and Issues
 Feel free to open issues if you found any feedback or issues on `swr-global-state`. And feel free if you want to contribute too! 😄

@@ -1,226 +1,88 @@
 # AI Usage Rules for swr-global-state
 
 ## Overview
-`swr-global-state` is a zero-setup global state management library for React built on top of SWR. It provides simple, useState-like API for managing global state with optional persistence and rate limiting.
+`swr-global-state` keeps global React state in the SWR cache. A store is a hook used like `useState` and shared by every component that calls it. Persistence, rate-limited writes and access outside React are optional. Peer dependencies: `react` >= 17, `swr` >= 2.
 
-## Core Concepts
-
-### 1. Basic Store Creation
+## Creating and using a store
 ```typescript
 import { createStore } from 'swr-global-state';
 
-const useCounter = createStore({
-  key: '@app/counter',    // Required: unique string identifier
-  initial: 0             // Required: initial state value
+export const useCounter = createStore<number>({
+  key: '@app/counter', // unique key in the SWR cache; arrays are allowed
+  initial: 0
 });
-```
 
-### 2. Store Usage Pattern
-```typescript
-function Component() {
-  const [state, setState, swrResponse] = useCounter();
-  // Use like useState but globally shared
+function Counter() {
+  const [count, setCount, { isLoading, error, isPersisting }] = useCounter();
+  return <button onClick={() => setCount(prev => prev + 1)}>{count}</button>;
 }
 ```
+- `useCounter(10)` replaces `initial` for that call.
+- `useStore(params, swrConfig?)` is the same hook without `createStore`.
+- The second argument of `createStore`/`useStore` is passed to `useSWR`. Defaults set by this library: `revalidateOnFocus`, `revalidateOnReconnect`, `refreshWhenHidden`, `refreshWhenOffline` all `false`.
 
-## API Reference
+## Options (`StoreParams<T>`)
+- `key` (required): `StateKey` (any SWR key). Array keys are serialized with `unstable_serialize`.
+- `initial` (required): `T`.
+- `persistor` (optional): `StatePersistor<T>`, see below.
+- `onError` (optional): `(error: Error) => void`, receives `onGet` and `onSet` errors.
+- `retryOnError` (optional, default `true`): only for `onGet`. `true` rethrows to SWR (sets `error`, SWR retries); `false` keeps the cached value or `initial`.
+- `rateLimit` (optional): `{ type: 'debounce' | 'throttle', delay: number, customFunction?: (write, delay) => (key, data) => void }`.
+- `isEqual` (optional): `(a: T, b: T) => boolean`. Equal values do not update the state and are not persisted. Default: `Object.is`, then JSON comparison (Map and Set by entries; BigInt or circular values are equal only to themselves).
 
-### createStore Parameters
-- **key** (required): `StateKey` - Unique identifier for the store
-- **initial** (required): `T` - Initial state value
-- **persistor** (optional): `StatePersistor<T>` - Custom persistence logic
-- **onError** (optional): `(error: Error) => void` - Error handler
-- **retryOnError** (optional): `boolean` - Whether to retry on errors (default: true)
-- **rateLimit** (optional): `RateLimitConfig<T>` - Rate limiting configuration
+## Return value
+`[state, setState, response]`:
+- `setState(value | prev => next | async prev => next, revalidate?: boolean | MutatorOptions)`. Default: no revalidation. Async updaters store and persist the resolved value.
+- `response`: SWR response plus `isLoading`, `error`, `isPersisting` (true while an async `onSet` runs, in every component of the store).
+- `response.mutate` is SWR's own: it changes the cache without calling `onSet`.
 
-### Return Value
-Returns a tuple: `[state, setState, swrResponse & { isLoading, error, isPersisting }]`
-
-## Persistence Patterns
-
-### Basic localStorage Persistor
+## Persistors
 ```typescript
-const usePersistedCounter = createStore({
-  key: '@app/counter',
-  initial: 0,
-  persistor: {
-    onSet: (key, data) => localStorage.setItem(String(key), JSON.stringify(data)),
-    onGet: (key) => JSON.parse(localStorage.getItem(String(key)) || 'null')
-  }
-});
+type StatePersistor<T> = {
+  onGet: (key: StateKey) => T | Promise<T>;           // runs when the cache has no value yet; null/undefined => initial
+  onSet: (key: StateKey, data: T) => void | Promise<void>; // runs after every non-equal change
+  subscribe?: (key: StateKey, onChange: (data: T | null | undefined) => void) => () => void;
+};
 ```
+- `subscribe` is called once per key and SWR cache while at least one component uses the store. `onChange(value)` updates the state without calling `onSet`; `null`/`undefined` resets to `initial`. Changes that arrive while this context has a pending or running write are ignored.
+- Built-in, from `swr-global-state/persistors`:
+  ```typescript
+  import { createLocalStoragePersistor, createSessionStoragePersistor } from 'swr-global-state/persistors';
 
-### Async Persistor (React Native)
-```typescript
-const useAsyncStore = createStore({
-  key: '@app/data',
-  initial: null,
-  persistor: {
-    onSet: async (key, data) => {
-      await AsyncStorage.setItem(String(key), JSON.stringify(data));
-    },
-    onGet: async (key) => {
-      const value = await AsyncStorage.getItem(String(key));
-      return value ? JSON.parse(value) : null;
-    }
-  }
-});
-```
-
-## Rate Limiting
-
-### Debounce (delays execution until after specified time)
-```typescript
-const useSearchStore = createStore({
-  key: '@app/search',
-  initial: '',
-  persistor: myPersistor,
-  rateLimit: {
-    type: 'debounce',
-    delay: 1000  // Wait 1s after last change
-  }
-});
-```
-
-### Throttle (limits execution frequency)
-```typescript
-const useThrottledStore = createStore({
-  key: '@app/throttled',
-  initial: 0,
-  persistor: myPersistor,
-  rateLimit: {
-    type: 'throttle',
-    delay: 500  // At most once per 500ms
-  }
-});
-```
-
-### Custom Rate Limiting
-```typescript
-const useCustomStore = createStore({
-  key: '@app/custom',
-  initial: 0,
-  rateLimit: {
-    type: 'debounce',
-    delay: 1000,
-    customFunction: (func, delay) => {
-      // Custom rate limiting logic
-      return (key, data) => {
-        // Your implementation
-      };
-    }
-  }
-});
-```
-
-## Error Handling
-
-```typescript
-const useStoreWithErrorHandling = createStore({
-  key: '@app/data',
-  initial: null,
-  onError: (error) => {
-    console.error('Store error:', error);
-    // Handle error (e.g., show toast, log to service)
-  },
-  retryOnError: false  // Don't retry on persistence errors
-});
-```
-
-## Advanced Usage Patterns
-
-### Custom Hook Pattern
-```typescript
-function useAccount() {
-  const [account, setAccount, { isLoading, error }] = useStore({
-    key: '@app/account',
-    initial: null,
-    persistor: {
-      onGet: async (key) => {
-        const response = await fetch('/api/account');
-        return response.json();
-      },
-      onSet: async (key, data) => {
-        await fetch('/api/account', {
-          method: 'POST',
-          body: JSON.stringify(data)
-        });
-      }
-    }
+  const useTheme = createStore<string>({
+    key: '@app/theme',
+    initial: 'light',
+    persistor: createLocalStoragePersistor() // options: { serialize, deserialize }, JSON by default
   });
+  ```
+  They store under the store key, follow other tabs through the `storage` event, and throw where the storage does not exist (service workers).
+- Browser extensions: write a persistor on `chrome.storage` (`get`/`set` in `onGet`/`onSet`, `chrome.storage.onChanged` in `subscribe`). The library ships no extension code; the README has a complete example. `chrome.storage` holds JSON-serializable values only.
+- React Native: async `onGet`/`onSet` with AsyncStorage.
 
-  const updateAccount = async (newData) => {
-    await setAccount(newData);
-  };
+## Rate limiting
+- `debounce`: writes the last value `delay` ms after the last change. `throttle`: at most one write per `delay` ms, the last value at the end of the window.
+- One limiter per key and SWR cache, created at the first write; later `rateLimit` values for the same key are not read.
+- A waiting write is written when the last component using the store unmounts. Closing a page does not unmount, so a waiting write is lost there: use short delays in popups.
+- `customFunction` replaces debounce/throttle; its `write` never rejects; its waiting writes are not written early.
 
-  return { account, updateAccount, isLoading, error };
-}
-```
+## Errors
+- `onGet` error: `onError`, then rethrown to SWR if `retryOnError` is `true`.
+- `onSet` error (thrown or rejected): `onError` only. The state keeps the new value. Without `onError` it is dropped.
 
-### State Updates
-```typescript
-// Direct value
-setState(newValue);
+## Outside React
+`createStore` returns the hook with:
+- `key`
+- `getState(): T`: the value in SWR's default cache, or `initial`.
+- `setState(value | updater): Promise<T | undefined>`: same path as the hook's setter (equality, rate limiter, persistor, `onError`); mounted components re-render.
 
-// Function updater
-setState(prev => prev + 1);
+They use SWR's default cache only (not a custom `SWRConfig` provider), do not call `onGet` and do not subscribe. In a context without mounted components (an extension background worker) the cache starts empty: `getState()` returns `initial` and updaters receive `initial`.
 
-// Async updater
-setState(async (prev) => {
-  const result = await someAsyncOperation(prev);
-  return result;
-});
-```
-
-## Best Practices for AI
-
-1. **Always provide unique keys**: Use descriptive, namespaced keys like `@app/feature/data`
-
-2. **Handle loading states**: Use the `isLoading` flag from the third return value
-
-3. **Implement error boundaries**: Always handle the `error` state appropriately
-
-4. **Use rate limiting for performance**: Apply debounce for user input, throttle for frequent updates
-
-5. **Persist strategically**: Only persist data that needs to survive app restarts
-
-6. **Type safety**: Always specify TypeScript types for better development experience
-
-```typescript
-interface UserProfile {
-  id: string;
-  name: string;
-  email: string;
-}
-
-const useUserProfile = createStore<UserProfile>({
-  key: '@app/user/profile',
-  initial: { id: '', name: '', email: '' }
-});
-```
-
-7. **SWR Configuration**: Pass SWR options as second parameter to `createStore` or `useStore`
-
-```typescript
-const useStore = createStore(storeConfig, {
-  revalidateOnFocus: true,
-  revalidateOnReconnect: true
-});
-```
-
-## Common Patterns
-
-- **Counter**: Simple numeric state with increment/decrement
-- **Form State**: Complex object state with validation
-- **User Session**: Authentication state with persistence
-- **Theme**: UI preferences with localStorage persistence
-- **Shopping Cart**: Array state with localStorage persistence
-- **Search**: String state with debounced API calls
-
-## Integration Notes
-
-- Works with any React application (Next.js, CRA, Vite, etc.)
-- Compatible with React Native via AsyncStorage
-- No provider setup required
-- Built on SWR for optimal caching and revalidation
-- Supports SSR/SSG with proper hydration
+## Rules for generated code
+1. Give every store a unique, namespaced key: `@app/feature/name`.
+2. Create stores with `createStore` in their own module and import the hook; do not recreate stores inside components.
+3. Type the store: `createStore<Profile>({ ... })`.
+4. Use the built-in persistors for web storage instead of hand-written `localStorage` code.
+5. Use `rateLimit` for state that changes often (typing, scrolling, sliders).
+6. Pass `onError` when a persistor can fail (quota, network, permissions).
+7. Pass `isEqual` for large objects or class instances.
+8. Use `response.mutate` only when a change must not be persisted.
