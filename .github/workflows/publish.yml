@@ -1,30 +1,41 @@
-# This workflow will run tests using node and then publish a package to GitHub Packages when a release is created
-# For more information see: https://help.github.com/actions/language-and-framework-guides/publishing-nodejs-packages
+# Publishes swr-global-state to npm when a GitHub release is created, or when run by hand from the
+# Actions tab (workflow_dispatch). npm publishes the version in the root package.json.
+#
+# npm authenticates this run with trusted publishing (GitHub OIDC): no npm token is stored, and npm
+# adds a provenance statement by itself. The trusted publisher on npmjs.com names this file, so keep
+# the file name `publish.yml`.
+# See https://docs.npmjs.com/trusted-publishers
 
 name: Publish NPM Package
 
 on:
   release:
     types: [created]
+  workflow_dispatch:
 
 jobs:
-  publish-gpr:
+  publish:
     name: Publish Package
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
+      id-token: write # lets npm exchange this run's OIDC token for a short-lived publish token
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-node@v3
+      - uses: actions/checkout@v7
         with:
-          node-version: 22
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          # Trusted publishing needs npm >= 11.5.1; every Node 24 release since 24.5.0 ships it.
+          node-version: 24
           registry-url: https://registry.npmjs.org
+          # No dependency cache in a job that can publish.
+          package-manager-cache: false
       - name: Install dependencies
         run: npm ci
       - name: Build Package
         run: npm run build
+      - name: Test (fails below 100% coverage)
+        run: npm run test:coverage
       - name: Publishing Package
         run: npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
